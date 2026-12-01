@@ -8,6 +8,26 @@ Se você roda o ZapSales numa VPS, **leia a seção da versão para a qual está
 
 ## [Não lançado]
 
+## [1.6.2] — 2026-12-01
+
+### Corrigido
+
+- **Número conectado por QR code não cai mais por causa de cliente desatualizado** O serviço que liga o ZapSales ao WhatsApp por QR code (WAHA) sobe da versão 2026.7.2 para a
+  2026.10.1, e passa a buscar a versão corrente do WhatsApp Web toda vez que inicia.
+
+  A versão antiga se apresentava ao WhatsApp com uma identificação gravada em julho. Em 1º de
+  dezembro de 2026 o WhatsApp deixou de aceitá-la: os números conectados por QR code caíram
+  sozinhos, apareceram como «Caiu» em Conexões e não voltavam ao clicar em Reconectar. Parece
+  banimento, e não é — a conta segue normal no celular.
+
+  A atualização troca o serviço sozinha, sem editar arquivo nenhum. Se depois dela um número
+  continuar como «Caiu», abra **Conexões** e clique em **Reconectar**; só será preciso ler o QR
+  code de novo se o próprio WhatsApp tiver desconectado o aparelho.
+
+  Isto não muda as regras do WhatsApp contra mensagens para quem nunca falou com você: disparo em
+  massa continua sendo trabalho da API Oficial, e os limites de ritmo e de aquecimento do número
+  seguem valendo.
+
 ## [1.6.1] — 2026-11-20
 
 ### Alterado
@@ -493,7 +513,8 @@ Se você roda o ZapSales numa VPS, **leia a seção da versão para a qual está
 - **A trava de licença passa a valer nas instalações novas.** Se uma compra é reembolsada ou sofre chargeback, o servidor de licenças bloqueia a licença e a instalação **ativada** com ela deixa de operar. Os dados continuam preservados, e login, exportação dos próprios dados e a tela de Licença seguem liberados. Instalação que nunca foi ativada funciona como uso não comercial. Quem quiser que a trava só observe roda `sudo kit/licenca-modo.sh sombra`.
 - **A licença do ZapSales é a PolyForm Noncommercial, com licença comercial para uso em empresa** (antes era MIT). Veja `LICENSING.md`.
 
-[Não lançado]: https://github.com/futuristasai/ZapSales/compare/v1.6.1...HEAD
+[Não lançado]: https://github.com/futuristasai/ZapSales/compare/v1.6.2...HEAD
+[1.6.2]: https://github.com/futuristasai/ZapSales/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/futuristasai/ZapSales/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/futuristasai/ZapSales/compare/v1.5.8...v1.6.0
 [1.5.8]: https://github.com/futuristasai/ZapSales/compare/v1.5.7...v1.5.8
