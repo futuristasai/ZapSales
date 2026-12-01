@@ -14,6 +14,15 @@ export interface WahaServerCapabilities {
   multipleSessions: "supported" | "unsupported" | "unknown";
 }
 
+/**
+ * Versões em que a prova foi FEITA, uma a uma: duas sessões CORE/NOWEB criadas
+ * e iniciadas ao mesmo tempo, as duas chegando a `SCAN_QR_CODE`. A 2026.10.1
+ * foi medida em 01/12/2026 num contêiner descartável. Subir o pin do WAHA
+ * inclui repetir a prova e acrescentar a versão aqui — versão fora da lista
+ * fica `unknown`, nunca `supported` por parecer mais nova.
+ */
+const VERSOES_COM_VARIAS_SESSOES_MEDIDAS: ReadonlySet<string> = new Set(["2026.7.2", "2026.10.1"]);
+
 export function describeWahaServer(input: unknown): WahaServerCapabilities {
   const parsed = serverIdentity.safeParse(input);
   const facts = parsed.success ? parsed.data : {};
@@ -23,6 +32,9 @@ export function describeWahaServer(input: unknown): WahaServerCapabilities {
     tier: facts.tier ?? null,
     // Prova local qa-waha-core: somente duas SCAN_QR_CODE, sem pairing/envio.
     // Nenhuma combinação não medida recebe bloqueio por tier ou idade.
-    multipleSessions: facts.version === "2026.7.2" && facts.engine === "NOWEB" ? "supported" : "unknown",
+    multipleSessions:
+      facts.version !== undefined && VERSOES_COM_VARIAS_SESSOES_MEDIDAS.has(facts.version) && facts.engine === "NOWEB"
+        ? "supported"
+        : "unknown",
   };
 }
