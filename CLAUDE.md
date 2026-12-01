@@ -155,7 +155,7 @@ ZapSales é um CRM de WhatsApp com funil (Kanban), inbox, agentes de IA e campan
 - Action audit obrigatória: `lgpd.data_request_received`, `lgpd.export_generated`, `lgpd.redact_executed`, `lgpd.consent_changed`
 
 ### WAHA
-- Imagem NOWEB pinada por arquitetura: `latest-2026.7.2` em x86 e `noweb-arm-2026.7.2` em ARM64. A prova local criou duas sessões CORE simultâneas até `SCAN_QR_CODE`; não prova pairing, duas contas `WORKING` nem envio. Não bloquear segunda sessão por tier: conferir resposta estruturada e pós-condição da operação.
+- Imagem NOWEB pinada por arquitetura; o número não mora aqui (ele envelhece): `grep -n 'waha_pin=' kit/instalar.sh`. O compose liga `WAHA_NOWEB_WA_VERSION=auto-web`: a imagem traz uma versão do WhatsApp Web gravada, o WhatsApp recusa cliente velho, e em 01/12/2026 isso derrubou as duas sessões de produção no mesmo dia (`FAILED`, que na tela parece banimento e não é). Subir o pin é repetir a prova e acrescentar a versão em `lib/channels/waha-server.ts`. A prova de cada versão criou duas sessões CORE simultâneas até `SCAN_QR_CODE`; não prova pairing, duas contas `WORKING` nem envio. Não bloquear segunda sessão por tier: conferir resposta estruturada e pós-condição da operação.
 - Engine NOWEB default; WEBJS apenas se precisar stickers animados / botões
 - Auth: env do WAHA recebe **hash SHA512 hex** da api key; cliente envia plaintext em `X-Api-Key`
 - Webhooks: HMAC SHA512 com `crypto.timingSafeEqual`

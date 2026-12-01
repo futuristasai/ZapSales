@@ -83,7 +83,7 @@ services:
         condition: service_healthy
 
   waha:
-    image: devlikeapro/waha:latest-2026.7.2
+    image: devlikeapro/waha:latest-2026.10.1
     restart: unless-stopped
     ports:
       # 127.0.0.1 e não 0.0.0.0: o dashboard do WAHA está ligado logo abaixo e
@@ -103,6 +103,9 @@ services:
       WHATSAPP_HOOK_EVENTS: "message.any,message.ack,message.edited,message.revoked,session.status,state.change"
       WHATSAPP_HOOK_HMAC: ${WAHA_HMAC_SECRET}
       WHATSAPP_DEFAULT_ENGINE: NOWEB
+      # O mesmo do docker-compose.prod.yml: busca a versão corrente do WhatsApp
+      # Web ao iniciar, para o cliente embutido na imagem não envelhecer.
+      WAHA_NOWEB_WA_VERSION: auto-web
       WAHA_DASHBOARD_ENABLED: "true"
       WHATSAPP_RESTART_ALL_SESSIONS: "True"
     extra_hosts:

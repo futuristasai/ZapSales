@@ -151,10 +151,10 @@ services:
     #
     # Tag PINADA: `devlikeapro/waha` sem tag é `:latest`, e o `dc pull` do
     # update.sh entregaria ao cliente qualquer versão que o upstream tivesse
-    # publicado. O instalador grava `latest-2026.7.2` em x86 e
-    # `noweb-arm-2026.7.2` em ARM64; as duas tags fixam a versão NOWEB.
+    # publicado. O instalador grava `latest-2026.10.1` em x86 e
+    # `noweb-arm-2026.10.1` em ARM64; as duas tags fixam a versão NOWEB.
     # Bumpar faz parte do release.
-    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.7.2}
+    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.10.1}
     restart: unless-stopped
     environment:
       # Prefixo sha512: faz o WAHA HASHEAR o X-Api-Key recebido e comparar com este
@@ -178,6 +178,25 @@ services:
       # fazia cair no default WEBJS, engine com browser que trava/corrompe a sessão
       # quando o WhatsApp Web atualiza; NOWEB é websocket direto, estável e leve).
       WHATSAPP_DEFAULT_ENGINE: ${WHATSAPP_DEFAULT_ENGINE:-NOWEB}
+      # A imagem traz uma versão do WhatsApp Web GRAVADA nela, e o WhatsApp
+      # deixa de aceitar cliente velho. Medido em produção em 01/12/2026: a
+      # imagem 2026.7.2 (de julho) seguia se apresentando como
+      # 2.3000.1043857760; o WhatsApp passou a recusar o login das duas sessões
+      # da instalação no mesmo dia, com 13 minutos de diferença, e o WAHA
+      # desistiu depois de 60 tentativas em cada uma (`FAILED`). Na tela do
+      # operador isso é "o número caiu sozinho" — e é o que se confunde com
+      # banimento.
+      #
+      # `auto-web` (WAHA >= 2026.8.1) busca a versão corrente em
+      # web.whatsapp.com ao iniciar e usa a MAIOR entre ela e a embutida:
+      # busca que falha cai na embutida, nunca abaixo dela. É a recomendação
+      # da documentação do WAHA. Vale a cada início do contêiner — e toda
+      # atualização do ZapSales o recria.
+      #
+      # Vai no compose com default, e não no .env, porque atualizar não pode
+      # pedir edição de arquivo (packaging.md). Quem precisar fixar uma versão
+      # exata põe `WAHA_NOWEB_WA_VERSION=2.3000.<n>` no .env.
+      WAHA_NOWEB_WA_VERSION: ${WAHA_NOWEB_WA_VERSION:-auto-web}
       WAHA_DASHBOARD_ENABLED: "false"    # nunca expor o dashboard num template público
       # Sem isto o container volta e as sessões ficam STOPPED: o número continua
       # pareado em /app/.sessions, mas nada entra nem sai até alguém clicar
