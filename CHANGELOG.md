@@ -8,6 +8,28 @@ Se você roda o ZapSales numa VPS, **leia a seção da versão para a qual está
 
 ## [Não lançado]
 
+## [1.6.3] — 2026-12-03
+
+### Corrigido
+
+- **Número conectado por QR code não fica mais sem receber mensagens por reconexões seguidas** O serviço que liga o ZapSales ao WhatsApp por QR code (WAHA) sobe da versão 2026.10.1 para a
+  2026.11.1, publicada em 2 de dezembro de 2026.
+
+  Na versão anterior, o WhatsApp passou a mandar a algumas contas um tipo de aviso de status que o
+  serviço não sabia confirmar. O efeito: a conexão caía e voltava sozinha várias vezes por dia e,
+  entre uma queda e outra, o número podia ficar um tempo sem receber mensagens nem atualizar os
+  tiques de entrega, mesmo aparecendo como conectado. Medido numa instalação com dois números:
+  49 reconexões desse tipo em 48 horas. A versão nova confirma esse aviso e a conexão fica de pé.
+
+  Ela também corrige o tique de entrega de mensagens enviadas em grupos, que ficava parado em
+  «pendente».
+
+  A atualização troca o serviço sozinha, sem editar arquivo nenhum e sem ler o QR code de novo.
+
+  Uma novidade dessa versão do WAHA fica de fora de propósito: status publicado dentro de um grupo
+  passou a chegar como se fosse mensagem do grupo. O ZapSales continua ignorando status, então os
+  grupos ligados em **Conexões › Grupos** seguem mostrando só as mensagens da conversa.
+
 ## [1.6.2] — 2026-12-01
 
 ### Corrigido
@@ -513,7 +535,8 @@ Se você roda o ZapSales numa VPS, **leia a seção da versão para a qual está
 - **A trava de licença passa a valer nas instalações novas.** Se uma compra é reembolsada ou sofre chargeback, o servidor de licenças bloqueia a licença e a instalação **ativada** com ela deixa de operar. Os dados continuam preservados, e login, exportação dos próprios dados e a tela de Licença seguem liberados. Instalação que nunca foi ativada funciona como uso não comercial. Quem quiser que a trava só observe roda `sudo kit/licenca-modo.sh sombra`.
 - **A licença do ZapSales é a PolyForm Noncommercial, com licença comercial para uso em empresa** (antes era MIT). Veja `LICENSING.md`.
 
-[Não lançado]: https://github.com/futuristasai/ZapSales/compare/v1.6.2...HEAD
+[Não lançado]: https://github.com/futuristasai/ZapSales/compare/v1.6.3...HEAD
+[1.6.3]: https://github.com/futuristasai/ZapSales/compare/v1.6.2...v1.6.3
 [1.6.2]: https://github.com/futuristasai/ZapSales/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/futuristasai/ZapSales/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/futuristasai/ZapSales/compare/v1.5.8...v1.6.0
