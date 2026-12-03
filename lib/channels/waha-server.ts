@@ -17,11 +17,12 @@ export interface WahaServerCapabilities {
 /**
  * Versões em que a prova foi FEITA, uma a uma: duas sessões CORE/NOWEB criadas
  * e iniciadas ao mesmo tempo, as duas chegando a `SCAN_QR_CODE`. A 2026.10.1
- * foi medida em 01/12/2026 num contêiner descartável. Subir o pin do WAHA
+ * foi medida em 01/12/2026 e a 2026.11.1 em 03/12/2026, cada uma num contêiner
+ * descartável. Subir o pin do WAHA
  * inclui repetir a prova e acrescentar a versão aqui — versão fora da lista
  * fica `unknown`, nunca `supported` por parecer mais nova.
  */
-const VERSOES_COM_VARIAS_SESSOES_MEDIDAS: ReadonlySet<string> = new Set(["2026.7.2", "2026.10.1"]);
+const VERSOES_COM_VARIAS_SESSOES_MEDIDAS: ReadonlySet<string> = new Set(["2026.7.2", "2026.10.1", "2026.11.1"]);
 
 export function describeWahaServer(input: unknown): WahaServerCapabilities {
   const parsed = serverIdentity.safeParse(input);

@@ -1394,9 +1394,9 @@ jobs:
           # para provar o que o self-hoster recebe, e `:latest` deixou de ser
           # isso em 01/09/2026 (o digest do `latest` virou 2026.8.2 enquanto o
           # pin seguia em 2026.7.2). Medido no run 35095923107: com `:latest` o
-          # contêiner NÃO sobe. O pin subiu para 2026.10.1 em 01/12/2026, junto
-          # com o compose e o kit.
-          WAHA_IMAGE: devlikeapro/waha:latest-2026.10.1
+          # contêiner NÃO sobe. O pin sobe junto com o compose e o kit: 2026.10.1
+          # em 01/12/2026, 2026.11.1 em 03/12/2026.
+          WAHA_IMAGE: devlikeapro/waha:latest-2026.11.1
           # O mesmo default do compose de produção: sem ele o job mediria um
           # cliente de WhatsApp Web que o self-hoster não usa. Em 01/12/2026 a
           # 2026.7.2, com a versão embutida de julho, não chegou ao QR em 20 s

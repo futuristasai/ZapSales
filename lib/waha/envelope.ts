@@ -96,6 +96,15 @@ export const wahaPayloadSchema = z.looseObject({
    */
   participant: z.unknown().optional(),
   author: z.unknown().optional(),
+  /**
+   * WAHA >= 2026.11.1: `true` quando a mensagem é um STATUS publicado num grupo
+   * (`groupStatusMessageV2`). Até a 2026.10.1 esse conteúdo não chegava como
+   * evento de mensagem; agora chega no chat do grupo, com este campo. `unknown`
+   * pela regra do arquivo: quem o lê compara com `=== true` (ver
+   * `ingerirMensagemDeGrupo`), e exigir booleano descartaria a mensagem inteira
+   * se o formato mudasse.
+   */
+  isGroupStatus: z.unknown().optional(),
   /** Id da mensagem ORIGINAL nos eventos `message.edited` / `message.revoked`. */
   editedMessageId: texto,
   revokedMessageId: texto,

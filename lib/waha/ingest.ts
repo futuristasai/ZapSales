@@ -581,6 +581,14 @@ async function ingerirMensagemDeGrupo(
   direction: "inbound" | "outbound",
 ): Promise<void> {
   if (!p.id) return;
+  // STATUS publicado no grupo não é mensagem da conversa. O WAHA 2026.11.1
+  // passou a entregá-lo como evento de mensagem no chat do grupo, marcado com
+  // `isGroupStatus`; até a 2026.10.1 ele não chegava. Status nunca entrou no
+  // produto (o filtro `ignore.status` da sessão é fixo), e sem esta guarda um
+  // grupo LIGADO ganharia na inbox, como se fosse fala de um participante, uma
+  // postagem que no WhatsApp aparece na roda de status. Vale para os dois
+  // sentidos: recebido e publicado pelo celular do próprio número.
+  if (p.isGroupStatus === true) return;
   const now = new Date().toISOString();
   try {
     await gravarMensagemDeGrupo(criarIngestDeGrupoDb(admin as unknown as SupabaseClient), {

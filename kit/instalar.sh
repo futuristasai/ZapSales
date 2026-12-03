@@ -440,8 +440,8 @@ preparar_env() {
   # valor que não é pin do kit (ex.: devlikeapro/waha-plus, escolha do operador).
   local waha_pin waha_atual
   case "$(uname -m)" in
-    aarch64|arm64) waha_pin="devlikeapro/waha:noweb-arm-2026.10.1" ;;
-    *)             waha_pin="devlikeapro/waha:latest-2026.10.1" ;;
+    aarch64|arm64) waha_pin="devlikeapro/waha:noweb-arm-2026.11.1" ;;
+    *)             waha_pin="devlikeapro/waha:latest-2026.11.1" ;;
   esac
   waha_atual="$(env_ler "$ENV_ARQ" WAHA_IMAGE)"
   if [ -z "$waha_atual" ] || [[ "$waha_atual" =~ ^devlikeapro/waha:(latest|noweb-arm)-[0-9.]+$ ]]; then

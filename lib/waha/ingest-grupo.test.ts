@@ -158,6 +158,23 @@ describe("grupo LIGADO — a mensagem entra com o remetente e sem os efeitos da 
     for (const efeito of efeitosDaConversaIndividual) expect(efeito).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["recebido", RECEBIDA],
+    ["publicado pelo celular", DO_CELULAR],
+  ])("status de grupo %s (WAHA >= 2026.11.1) não vira mensagem da conversa", async (_, payload) => {
+    const b = banco({ ligado: { contact_id: "c-grupo", conversation_id: "conv-grupo" } });
+    await dispatchWahaEvent(b.admin as never, SESSION as never, envelope({ ...payload, isGroupStatus: true }), "req-1");
+    expect(b.inserts).toEqual([]);
+    expect(b.updates).toEqual([]);
+    expect(b.rpcs).toEqual([]);
+  });
+
+  it("`isGroupStatus: false` (mensagem comum na 2026.11.1) segue entrando", async () => {
+    const b = banco({ ligado: { contact_id: "c-grupo", conversation_id: "conv-grupo" } });
+    await dispatchWahaEvent(b.admin as never, SESSION as never, envelope({ ...RECEBIDA, isGroupStatus: false }), "req-1");
+    expect(b.inserts.map((i) => i.tabela)).toEqual(["messages"]);
+  });
+
   it("enviada pelo celular: entra como outbound, sem remetente, sem pausar a IA", async () => {
     const b = banco({ ligado: { contact_id: "c-g", conversation_id: "v-g" } });
     await dispatchWahaEvent(b.admin as never, SESSION as never, envelope(DO_CELULAR), "req-1");
