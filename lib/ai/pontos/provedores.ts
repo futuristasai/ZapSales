@@ -37,7 +37,17 @@ export interface ProvedorSuportado {
    * que habilita gateway próprio e, no roteiro, modelo local.
    */
   aceitaEndpointProprio: boolean;
-  /** O catálogo de modelos vem de uma API pública que dá para sincronizar? */
+  /**
+   * O catálogo de modelos vem de uma lista pública que dá para sincronizar?
+   *
+   * É uma afirmação sobre a ORIGEM, não sobre o que já roda. Quem de fato é
+   * mantido pela sincronização diária é o que `sync-model-catalog` percorre:
+   * a OpenRouter e os fabricantes de `lib/ai/catalogo/fabricantes.ts`
+   * (Anthropic, OpenAI, Google e DeepSeek, desde 06/12/2026 — a lista deles é
+   * derivada da lista pública da OpenRouter, conferindo modelo a modelo quem o
+   * fabricante serve com a própria chave). A Requesty tem lista pública e ainda
+   * não é percorrida.
+   */
   catalogoSincronizavel: boolean;
   /** Onde o operador pega a chave — a tela mostra o link. */
   ondePegarAChave: string;
@@ -52,7 +62,7 @@ export const PROVEDORES = [
     quandoUsar:
       "O padrão recomendado para conversar com o cliente: é o que melhor segue instruções longas e usa as ferramentas do CRM.",
     aceitaEndpointProprio: false,
-    catalogoSincronizavel: false,
+    catalogoSincronizavel: true,
     ondePegarAChave: "https://console.anthropic.com/settings/keys",
     prefixoDaChave: "sk-ant-…",
   },
@@ -62,7 +72,7 @@ export const PROVEDORES = [
     quandoUsar:
       "Na configuração padrão, transcreve áudio. Para indexar material, uma chave OpenAI ou OpenRouter atende ao mesmo modelo de embedding.",
     aceitaEndpointProprio: true,
-    catalogoSincronizavel: false,
+    catalogoSincronizavel: true,
     ondePegarAChave: "https://platform.openai.com/api-keys",
     prefixoDaChave: "sk-…",
   },
@@ -72,7 +82,7 @@ export const PROVEDORES = [
     quandoUsar:
       "Alternativa com contexto muito longo e custo baixo para tarefas de classificação.",
     aceitaEndpointProprio: false,
-    catalogoSincronizavel: false,
+    catalogoSincronizavel: true,
     ondePegarAChave: "https://aistudio.google.com/apikey",
     prefixoDaChave: "AIza…",
   },

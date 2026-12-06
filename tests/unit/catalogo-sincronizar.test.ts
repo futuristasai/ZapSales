@@ -29,6 +29,11 @@ const linha = (model_id: string): LinhaDeCatalogo => ({
   supports_tools: true,
   supports_vision: false,
   source: "openrouter",
+  retires_at: null,
+  cache_read_price_per_million_cents: null,
+  metadata: {
+    capabilities: { v: 1, reasoning: null, sampling: null, max_output_tokens: null, forced_tool_choice: null },
+  },
 });
 
 const existente = (model_id: string, deprecated = false): ModeloExistente => ({
@@ -123,13 +128,17 @@ describe("o piso de sanidade", () => {
 
 describe("o plano nunca manda apagar", () => {
   it("não existe caminho que produza DELETE", () => {
-    // A garantia é estrutural: o plano só tem gravar/depreciar/ressuscitar (e
-    // `preservados`, que é NÃO tocar). Um campo `paraApagar` que aparecesse aqui
+    // A garantia é estrutural: o plano só tem gravar/depreciar/ressuscitar, a
+    // marca de ausência (que é o contrário de apagar: é esperar) e os contadores
+    // do que NÃO foi tocado. Um campo `paraApagar` que aparecesse aqui
     // levaria junto o preço com que a conta do mês passado foi somada.
     const p = planejarSincronizacao([linha("a")], [existente("b")]);
     expect(Object.keys(p).sort()).toEqual([
+      "adotados",
+      "emCarencia",
       "paraDepreciar",
       "paraGravar",
+      "paraMarcarAusencia",
       "paraRessuscitar",
       "preservados",
     ]);
@@ -167,5 +176,258 @@ describe("a linha de outro dono", () => {
     const p = planejarSincronizacao([linha("a")], []);
     expect(p.preservados).toEqual([]);
     expect(p.paraGravar.map((l) => l.model_id)).toEqual(["a"]);
+  });
+});
+
+// ─── As fontes dos fabricantes (06/12/2026) ──────────────────────────────────
+
+const AGORA = new Date("2026-12-06T04:15:00.000Z");
+const DIA = 24 * 60 * 60 * 1000;
+const SEMANA = 7 * DIA;
+const haDias = (n: number) => new Date(AGORA.getTime() - n * DIA).toISOString();
+
+const curada = (model_id: string, extra: Partial<ModeloExistente> = {}): ModeloExistente => ({
+  model_id,
+  deprecated_at: null,
+  source: "manual",
+  display_name: `Nome curado de ${model_id}`,
+  description: "Descrição em português.",
+  ...extra,
+});
+const propria = (model_id: string, extra: Partial<ModeloExistente> = {}): ModeloExistente => ({
+  model_id,
+  deprecated_at: null,
+  source: "openrouter-openai",
+  missing_since: null,
+  display_name: model_id,
+  description: null,
+  ...extra,
+});
+const DO_FABRICANTE = { agora: AGORA, carenciaMs: SEMANA, adotaCuradoria: true, preservaTextos: true };
+
+describe("a curadoria passa a ser mantida", () => {
+  it("a linha curada que a origem conhece é ADOTADA — e recebe os fatos em dia", () => {
+    const p = planejarSincronizacao([linha("gpt-5")], [curada("gpt-5")], new Set(), DO_FABRICANTE);
+    expect(p.adotados).toEqual(["gpt-5"]);
+    expect(p.paraGravar).toHaveLength(1);
+    expect(p.paraGravar[0]).toMatchObject({ model_id: "gpt-5", input_price_per_million_cents: 10 });
+  });
+
+  it("o texto que a curadoria escreveu fica — a origem escreve em inglês", () => {
+    const p = planejarSincronizacao([linha("gpt-5")], [curada("gpt-5")], new Set(), DO_FABRICANTE);
+    expect(p.paraGravar[0]).toMatchObject({
+      display_name: "Nome curado de gpt-5",
+      description: "Descrição em português.",
+    });
+  });
+
+  it("linha NOVA recebe o nome que veio da origem", () => {
+    const p = planejarSincronizacao([linha("gpt-6.2-sol")], [], new Set(), DO_FABRICANTE);
+    expect(p.paraGravar[0]?.display_name).toBe("gpt-6.2-sol");
+  });
+
+  it("sem a opção, a curadoria continua de outro dono (a fonte da OpenRouter)", () => {
+    // Quem chama sem `adotaCuradoria` manda a linha curada em `idsDeOutraOrigem`,
+    // como sempre mandou — e mesmo que a mande em `noBanco`, ela não é tocada.
+    const p = planejarSincronizacao([linha("a")], [curada("a")], new Set(["a"]));
+    expect(p.paraGravar).toEqual([]);
+    expect(p.adotados).toEqual([]);
+    expect(p.preservados).toEqual(["a"]);
+  });
+
+  it("a linha curada que a origem NÃO conhece não é aposentada", () => {
+    // É o modelo de embedding, e qualquer linha semeada para um modelo que a
+    // lista pública ainda não tem.
+    const p = planejarSincronizacao(
+      [linha("gpt-5")],
+      [propria("gpt-5"), curada("text-embedding-3-small")],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraDepreciar).toEqual([]);
+    expect(p.paraMarcarAusencia).toEqual([]);
+  });
+
+  it("outra origem AUTOMÁTICA continua intocável", () => {
+    const p = planejarSincronizacao([linha("a"), linha("b")], [], new Set(["a"]), DO_FABRICANTE);
+    expect(p.paraGravar.map((l) => l.model_id)).toEqual(["b"]);
+    expect(p.preservados).toEqual(["a"]);
+  });
+
+  it("o campo que só serve ao plano não vai para o banco", () => {
+    const p = planejarSincronizacao([{ ...linha("a"), entraSozinho: true }], [], new Set(), DO_FABRICANTE);
+    expect(Object.keys(p.paraGravar[0]!)).not.toContain("entraSozinho");
+  });
+});
+
+describe("só atualiza × entra sozinho", () => {
+  it("linha que só atualiza NÃO nasce — id que ninguém conferiu não vira modelo", () => {
+    const p = planejarSincronizacao(
+      [{ ...linha("gpt-5.4-pro"), entraSozinho: false }],
+      [],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraGravar).toEqual([]);
+  });
+
+  it("linha que só atualiza mantém em dia o que já existe", () => {
+    const p = planejarSincronizacao(
+      [{ ...linha("gpt-5.4-pro"), entraSozinho: false }],
+      [propria("gpt-5.4-pro")],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraGravar.map((l) => l.model_id)).toEqual(["gpt-5.4-pro"]);
+  });
+
+  it("linha que só atualiza e não existe não ressuscita nada", () => {
+    const p = planejarSincronizacao(
+      [linha("a"), { ...linha("b"), entraSozinho: false }],
+      [propria("a")],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraRessuscitar).toEqual([]);
+  });
+});
+
+describe("a carência", () => {
+  it("sumir hoje não aposenta: marca a ausência e espera", () => {
+    const p = planejarSincronizacao([linha("a")], [propria("a"), propria("b")], new Set(), DO_FABRICANTE);
+    expect(p.paraDepreciar).toEqual([]);
+    expect(p.paraMarcarAusencia).toEqual(["b"]);
+  });
+
+  it("ausente há menos que a carência: nada muda, e a marca não é regravada", () => {
+    // Regravar `missing_since` a cada rodada empurraria o prazo para sempre.
+    const p = planejarSincronizacao(
+      [linha("a")],
+      [propria("a"), propria("b", { missing_since: haDias(3) })],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraDepreciar).toEqual([]);
+    expect(p.paraMarcarAusencia).toEqual([]);
+    expect(p.emCarencia).toEqual(["b"]);
+  });
+
+  it("ausente há uma semana: aposenta", () => {
+    const p = planejarSincronizacao(
+      [linha("a")],
+      [propria("a"), propria("b", { missing_since: haDias(7) })],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraDepreciar).toEqual(["b"]);
+  });
+
+  it("quem voltou a tempo é gravado de novo — a marca de ausência sai pelo upsert", () => {
+    const p = planejarSincronizacao(
+      [linha("a"), linha("b")],
+      [propria("a"), propria("b", { missing_since: haDias(5) })],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraGravar.map((l) => l.model_id)).toEqual(["a", "b"]);
+    expect(p.paraDepreciar).toEqual([]);
+    expect(p.emCarencia).toEqual([]);
+  });
+
+  it("conferência que não respondeu não é ausência — nem começa a contar", () => {
+    const p = planejarSincronizacao(
+      [linha("a")],
+      [propria("a"), propria("b")],
+      new Set(),
+      { ...DO_FABRICANTE, semConfirmacao: new Set(["b"]) },
+    );
+    expect(p.paraMarcarAusencia).toEqual([]);
+    expect(p.paraDepreciar).toEqual([]);
+  });
+
+  it("conferência que não respondeu não aposenta nem quem já venceu a carência", () => {
+    // O dia em que a origem está fora do ar não pode ser o dia em que metade do
+    // catálogo é aposentada.
+    const p = planejarSincronizacao(
+      [linha("a")],
+      [propria("a"), propria("b", { missing_since: haDias(30) })],
+      new Set(),
+      { ...DO_FABRICANTE, semConfirmacao: new Set(["b"]) },
+    );
+    expect(p.paraDepreciar).toEqual([]);
+  });
+
+  it("sem carência (a fonte da OpenRouter) sumir aposenta na hora, como antes", () => {
+    const p = planejarSincronizacao([linha("a")], [existente("a"), existente("b")]);
+    expect(p.paraDepreciar).toEqual(["b"]);
+    expect(p.paraMarcarAusencia).toEqual([]);
+  });
+});
+
+describe("data de saída anunciada", () => {
+  const comData = (model_id: string, retires_at: string) => ({ ...linha(model_id), retires_at });
+
+  it("data futura: o modelo segue vivo, e a data é gravada", () => {
+    const p = planejarSincronizacao(
+      [comData("gpt-5", "2026-12-11T00:00:00.000Z")],
+      [propria("gpt-5")],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraGravar[0]?.retires_at).toBe("2026-12-11T00:00:00.000Z");
+    expect(p.paraDepreciar).toEqual([]);
+  });
+
+  it("data vencida aposenta JÁ, sem carência, mesmo com a origem ainda listando", () => {
+    const p = planejarSincronizacao(
+      [linha("a"), comData("gpt-5", "2026-12-01T00:00:00.000Z")],
+      [propria("a"), propria("gpt-5")],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraDepreciar).toEqual(["gpt-5"]);
+    expect(p.paraGravar.map((l) => l.model_id)).toEqual(["a"]);
+  });
+
+  it("data vencida não ressuscita quem já foi aposentado", () => {
+    const p = planejarSincronizacao(
+      [linha("a"), comData("gpt-5", "2026-12-01T00:00:00.000Z")],
+      [propria("a"), propria("gpt-5", { deprecated_at: haDias(2) })],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraRessuscitar).toEqual([]);
+    expect(p.paraGravar.map((l) => l.model_id)).toEqual(["a"]);
+  });
+
+  it("data vencida aposenta também a linha curada — é o fabricante falando", () => {
+    const p = planejarSincronizacao(
+      [linha("a"), comData("gpt-5", "2026-12-01T00:00:00.000Z")],
+      [propria("a"), curada("gpt-5")],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraDepreciar).toEqual(["gpt-5"]);
+    expect(p.adotados).toEqual([]);
+  });
+
+  it("modelo novo com data vencida não nasce", () => {
+    const p = planejarSincronizacao([comData("velho", "2026-01-01T00:00:00.000Z")], [], new Set(), DO_FABRICANTE);
+    expect(p.paraGravar).toEqual([]);
+  });
+});
+
+describe("o piso de sanidade nas fontes dos fabricantes", () => {
+  it("conta só as linhas da fonte — a curadoria não exige nada da origem", () => {
+    // Três curadas que a origem não conhece e uma própria: a origem trazendo uma
+    // linha não está "abaixo do piso".
+    expect(() =>
+      planejarSincronizacao(
+        [linha("a")],
+        [propria("a"), curada("x"), curada("y"), curada("z")],
+        new Set(),
+        DO_FABRICANTE,
+      ),
+    ).not.toThrow();
   });
 });

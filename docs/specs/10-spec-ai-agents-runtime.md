@@ -80,7 +80,7 @@ Sem novos workers de infra — reusa `event_log` + cron Spec 07.
 | google | `gemini-2.5-pro` | Gemini 2.5 Pro | Flagship Google |
 | google | `gemini-2.5-flash` | Gemini 2.5 Flash | Cheap/fast |
 
-A tabela `ai_models` é populada via seed. UI consulta `GET /api/v1/ai/providers/{p}/models` que retorna lista filtrada por `deprecated_at IS NULL`.
+A tabela `ai_models` nasce de um seed e, desde 06/12/2026, é mantida por uma rodada diária para OpenRouter, Anthropic, OpenAI, Google e DeepSeek — a lista acima é a do desenho original, não a de hoje; o mecanismo está em [`docs/features/catalogo-de-modelos.md`](../features/catalogo-de-modelos.md). UI consulta `GET /api/v1/ai/providers/{p}/models` que retorna lista filtrada por `deprecated_at IS NULL`.
 
 ### 2.3 Decisões locked (do dossier de pesquisa)
 

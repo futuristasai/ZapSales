@@ -15,6 +15,7 @@
  *    ninguém consegue escolher pela tela — trabalho feito e inalcançável, que é
  *    a forma como funcionalidade morre neste produto.
  */
+import { FABRICANTES } from "@/lib/ai/catalogo/fabricantes";
 import { describe, expect, it } from "vitest";
 
 import { createDefaultRegistry } from "@/lib/agent-engine/edge/llm/providers";
@@ -58,6 +59,15 @@ describe("a OpenRouter entrou de fato", () => {
 
   it("é declarada como sincronizável — é o que justifica o cron de catálogo", () => {
     expect(PROVEDOR_POR_ID.get("openrouter")?.catalogoSincronizavel).toBe(true);
+  });
+
+  it("todo fabricante que a sincronização diária percorre é declarado sincronizável", () => {
+    // A direção que importa: o cron não pode manter o catálogo de um provedor
+    // que a declaração diz não ter lista pública.
+    for (const regra of FABRICANTES) {
+      expect(PROVEDOR_POR_ID.get(regra.provider)?.catalogoSincronizavel, regra.provider).toBe(true);
+    }
+    expect(FABRICANTES.map((r) => r.provider).sort()).toEqual(["anthropic", "deepseek", "google", "openai"]);
   });
 
   it("aceita endpoint próprio — é o que prepara o modelo local", () => {
