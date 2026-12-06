@@ -92,6 +92,62 @@ fi
 check "a crase NÃO foi executada (está literal no arquivo)" \
   grep -q 'whoami' "$TMP/crontab"
 
+echo "scheduler: a primeira sincronização do catálogo roda uma vez, e só uma"
+# O dublê de curl acima sai com 0 quando recebe -H — é o "app respondeu".
+MARCA="$TMP/catalogo-marca"
+rodar_com_marca() {
+  : > "$TMP/crontab"
+  env INTERNAL_SECRET="$HOSTIL" PATH="$TMP/bin:$PATH" CRONTAB_PATH="$TMP/crontab" \
+    CATALOGO_MARCA_PATH="$MARCA" sh "$ENTRYPOINT" >"$TMP/saida" 2>&1
+}
+rodar_com_marca
+PRIMEIRA="$(grep -F "[ -e $MARCA ]" "$TMP/crontab")"
+check "há exatamente uma linha de primeira sincronização" \
+  test "$(grep -cF "[ -e $MARCA ]" "$TMP/crontab")" -eq 1
+check "ela chama a rota do catálogo" \
+  grep -q 'api/v1/cron/sync-model-catalog' <<<"$PRIMEIRA"
+check "a rodada diária continua lá, com 180 s" \
+  grep -qE '^15 4 \* \* \* curl -fsS -m180 .*api/v1/cron/sync-model-catalog' "$TMP/crontab"
+COMANDO_1="${PRIMEIRA#\* \* \* \* \* }"
+rm -f "$MARCA" "$TMP/chamadas"
+# Dublê que conta as chamadas e imprime o header (para conferir o segredo).
+printf '#!/bin/sh
+echo x >> "%s"
+while [ $# -gt 0 ]; do [ "$1" = "-H" ] && { printf "%%s" "$2" > "%s"; exit 0; }; shift; done
+exit 1
+'   "$TMP/chamadas" "$TMP/header" > "$TMP/bin/curl"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+check "a primeira batida chama o app" test "$(wc -l < "$TMP/chamadas" | tr -d ' ')" -eq 1
+check "o segredo chega inteiro também nesta linha" test "$(cat "$TMP/header")" = "Authorization: Bearer ${HOSTIL}"
+check "a resposta deixa a marca" test -e "$MARCA"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+check "com a marca, as batidas seguintes não chamam mais nada" \
+  test "$(wc -l < "$TMP/chamadas" | tr -d ' ')" -eq 1
+# Rodada que falha (app subindo, origem fora, licença bloqueada — o curl -f sai
+# diferente de zero): a marca não nasce e o minuto seguinte tenta de novo…
+rm -f "$MARCA" "$MARCA.tentativas" "$TMP/chamadas"
+printf '#!/bin/sh
+echo x >> "%s"
+exit 22
+' "$TMP/chamadas" > "$TMP/bin/curl"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+check "rodada que falha não marca, e a batida seguinte tenta de novo" \
+  test ! -e "$MARCA" -a "$(wc -l < "$TMP/chamadas" | tr -d ' ')" -eq 2
+check "a linha usa curl -f: erro HTTP conta como falha" \
+  grep -q 'curl -fsS' <<<"$PRIMEIRA"
+# …mas não para sempre: na quinta tentativa desiste, e a rodada diária cobre.
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+check "na quarta falha ainda não desistiu" test ! -e "$MARCA"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+check "na quinta falha desiste e deixa a marca" test -e "$MARCA"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+check "depois de desistir não chama mais (5 chamadas no total)" \
+  test "$(wc -l < "$TMP/chamadas" | tr -d ' ')" -eq 5
+
 echo "scheduler: sem INTERNAL_SECRET, recusa em vez de subir mudo"
 RC="$(rodar '')"
 check "sai com código 1" test "$RC" -eq 1

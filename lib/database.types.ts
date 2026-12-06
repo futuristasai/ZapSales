@@ -2524,6 +2524,7 @@ export type Database = {
       }
       ai_models: {
         Row: {
+          cache_read_price_per_million_cents: number | null
           context_window: number | null
           deprecated_at: string | null
           description: string | null
@@ -2533,10 +2534,12 @@ export type Database = {
           input_price_per_million_cents: number | null
           is_default_for_provider: boolean
           metadata: Json
+          missing_since: string | null
           model_id: string
           output_price_per_million_cents: number | null
           provider: string
           released_at: string | null
+          retires_at: string | null
           source: string
           supports_embedding: boolean
           supports_tools: boolean
@@ -2544,6 +2547,7 @@ export type Database = {
           synced_at: string | null
         }
         Insert: {
+          cache_read_price_per_million_cents?: number | null
           context_window?: number | null
           deprecated_at?: string | null
           description?: string | null
@@ -2553,10 +2557,12 @@ export type Database = {
           input_price_per_million_cents?: number | null
           is_default_for_provider?: boolean
           metadata?: Json
+          missing_since?: string | null
           model_id: string
           output_price_per_million_cents?: number | null
           provider: string
           released_at?: string | null
+          retires_at?: string | null
           source?: string
           supports_embedding?: boolean
           supports_tools?: boolean
@@ -2564,6 +2570,7 @@ export type Database = {
           synced_at?: string | null
         }
         Update: {
+          cache_read_price_per_million_cents?: number | null
           context_window?: number | null
           deprecated_at?: string | null
           description?: string | null
@@ -2573,10 +2580,12 @@ export type Database = {
           input_price_per_million_cents?: number | null
           is_default_for_provider?: boolean
           metadata?: Json
+          missing_since?: string | null
           model_id?: string
           output_price_per_million_cents?: number | null
           provider?: string
           released_at?: string | null
+          retires_at?: string | null
           source?: string
           supports_embedding?: boolean
           supports_tools?: boolean
@@ -10742,6 +10751,18 @@ export type Database = {
       fn_reativar_organizacao: {
         Args: { p_ator: string; p_kind_exigido: string; p_org: string }
         Returns: Json
+      }
+      fn_reparar_padrao_do_catalogo: {
+        Args: never
+        Returns: {
+          new_model: string
+          previous_model: string
+          provider: string
+        }[]
+      }
+      fn_sucessor_no_catalogo: {
+        Args: { p_model_id: string; p_provider: string }
+        Returns: string
       }
       fn_reply_action: {
         Args: {

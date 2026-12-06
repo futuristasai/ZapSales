@@ -29,6 +29,8 @@
  * passado perder o preço com que a conta foi somada.
  */
 
+import { extrairParticularidades, type Particularidades } from "./particularidades";
+
 /** O recorte da resposta da OpenRouter que este módulo consome. */
 export interface ModeloDaOpenRouter {
   id: string;
@@ -37,12 +39,55 @@ export interface ModeloDaOpenRouter {
   context_length?: number | null;
   architecture?: {
     input_modalities?: string[] | null;
+    output_modalities?: string[] | null;
   } | null;
   pricing?: {
     prompt?: string | null;
     completion?: string | null;
+    /** Token de entrada lido do cache — quase sempre uma fração do preço cheio. */
+    input_cache_read?: string | null;
   } | null;
   supported_parameters?: string[] | null;
+  /** `AAAA-MM-DD`: a data depois da qual o modelo pode sair do ar. */
+  expiration_date?: string | null;
+  /** Presente só em modelo que raciocina. */
+  reasoning?: {
+    mandatory?: boolean | null;
+    supported_efforts?: string[] | null;
+    default_effort?: string | null;
+  } | null;
+  top_provider?: {
+    max_completion_tokens?: number | null;
+  } | null;
+  /** Só nos apelidos `~autor/familia-latest`: para qual modelo o apelido aponta hoje. */
+  alias_target?: { slug?: string | null } | null;
+}
+
+/**
+ * Quem serve um modelo, e em que condições — `GET /api/v1/models/{id}/endpoints`.
+ *
+ * A lista geral junta todos os hospedeiros de um modelo num registro só: o
+ * preço é o do mais barato e os parâmetros são a união do que cada um aceita.
+ * Para oferecer o modelo com a chave do PRÓPRIO fabricante, o que vale é o que
+ * o endpoint do fabricante declara — e é isto que este recorte carrega.
+ */
+export interface EndpointDaOpenRouter {
+  provider_name?: string | null;
+  tag?: string | null;
+  /** `null` na tarifa normal; `priority`, `flex` etc. nas faixas especiais. */
+  service_tier?: string | null;
+  pricing?: {
+    prompt?: string | null;
+    completion?: string | null;
+    input_cache_read?: string | null;
+  } | null;
+  context_length?: number | null;
+  max_completion_tokens?: number | null;
+  supported_parameters?: string[] | null;
+  supports_tool_choice?: {
+    required?: boolean | null;
+    function?: boolean | null;
+  } | null;
 }
 
 /** Uma linha pronta para o upsert em `ai_models`. */
@@ -57,6 +102,12 @@ export interface LinhaDeCatalogo {
   supports_tools: boolean;
   supports_vision: boolean;
   source: string;
+  /** Data anunciada para o modelo sair do ar; `null` quando não há anúncio. */
+  retires_at: string | null;
+  /** Preço do token de entrada lido do cache; `null` quando a origem não informa. */
+  cache_read_price_per_million_cents: number | null;
+  /** O que o modelo aceita e recusa — lido só por `particularidades.ts`. */
+  metadata: { capabilities: Particularidades };
 }
 
 export const FONTE_OPENROUTER = "openrouter";
@@ -77,7 +128,13 @@ export function precoParaCentavosPorMilhao(valor: string | null | undefined): nu
   // Modelo gratuito é 0 de verdade e precisa continuar sendo 0 — distinto de
   // desconhecido, que é null.
   if (dolaresPorToken === 0) return 0;
-  return Math.ceil(dolaresPorToken * 1_000_000 * 100);
+  // O ruído do ponto flutuante vem ANTES do teto: `0.00000198 × 10⁸` dá
+  // 198,00000000000003, e o teto cru cobraria 199 por um preço que é 198 exato.
+  // Seis casas é mais fino que qualquer preço publicado e mais grosso que o
+  // ruído. O `max(1)` impede o caminho inverso: um preço minúsculo, mas pago,
+  // arredondado para zero entraria na conta como gratuito.
+  const centavosPorMilhao = Number((dolaresPorToken * 1_000_000 * 100).toFixed(6));
+  return Math.max(1, Math.ceil(centavosPorMilhao));
 }
 
 /** Traduz UM modelo. `null` quando a entrada não é utilizável. */
@@ -101,7 +158,25 @@ export function traduzirModelo(m: ModeloDaOpenRouter): LinhaDeCatalogo | null {
     supports_tools: parametros.includes("tools"),
     supports_vision: modalidades.includes("image"),
     source: FONTE_OPENROUTER,
+    retires_at: dataDeAposentadoria(m.expiration_date),
+    cache_read_price_per_million_cents: precoParaCentavosPorMilhao(m.pricing?.input_cache_read),
+    // Com a chave da OpenRouter quem atende é o roteador, e ele aceita a união
+    // do que os hospedeiros aceitam — a lista geral é a régua certa AQUI.
+    metadata: { capabilities: extrairParticularidades(m, null) },
   };
+}
+
+/**
+ * `"2026-12-11"` → `"2026-12-11T00:00:00.000Z"`. `null` para ausente ou para
+ * qualquer coisa que não seja uma data — data inventada aposentaria um modelo
+ * vivo, e é melhor não saber do que saber errado.
+ */
+export function dataDeAposentadoria(valor: string | null | undefined): string | null {
+  if (typeof valor !== "string") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(valor.trim());
+  if (!m) return null;
+  const data = new Date(`${m[1]}-${m[2]}-${m[3]}T00:00:00.000Z`);
+  return Number.isNaN(data.getTime()) ? null : data.toISOString();
 }
 
 /**

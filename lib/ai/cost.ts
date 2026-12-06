@@ -88,21 +88,26 @@ async function precoDoCatalogo(
   // guarda `model_id` como o provedor o nomeia — com prefixo na OpenRouter, sem
   // ele na Anthropic/OpenAI.
   const semPrefixo = modelo.includes("/") ? modelo.slice(modelo.indexOf("/") + 1) : modelo;
+  // Sem filtrar `deprecated_at`: o agente que ainda roda num modelo que saiu do
+  // seletor continua pagando por ele, e custo zero aqui o tiraria do teto de
+  // orçamento. A linha viva só vence a aposentada no desempate.
   const { data } = await admin
     .from("ai_models")
-    .select("model_id, input_price_per_million_cents, output_price_per_million_cents")
+    .select("model_id, deprecated_at, input_price_per_million_cents, output_price_per_million_cents")
     .in("model_id", [modelo, semPrefixo])
-    .is("deprecated_at", null)
-    .limit(2);
+    .limit(20);
 
   const linhas = (data ?? []) as Array<{
     model_id: string;
+    deprecated_at: string | null;
     input_price_per_million_cents: number | null;
     output_price_per_million_cents: number | null;
   }>;
   // Preferir a correspondência EXATA: `llama-3.3-70b-instruct` pode existir em
   // mais de um provedor com preços diferentes, e o id completo é quem desempata.
-  const linha = linhas.find((l) => l.model_id === modelo) ?? linhas[0];
+  const nota = (l: (typeof linhas)[number]) =>
+    (l.model_id === modelo ? 2 : 0) + (l.deprecated_at === null ? 1 : 0);
+  const linha = [...linhas].sort((a, b) => nota(b) - nota(a))[0];
   if (!linha) return null;
   const prompt = toNumber(linha.input_price_per_million_cents);
   const completion = toNumber(linha.output_price_per_million_cents);

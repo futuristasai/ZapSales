@@ -54,6 +54,7 @@ Se achou divergência, corrija a fonte de menor precedência e registre.
 | [`features/prospeccao-nativa.md`](features/prospeccao-nativa.md) | Prospecção de empresas pela Apify, dentro do CRM |
 | [`features/provedor-personalizado.md`](features/provedor-personalizado.md) | Provedor de IA personalizado, compatível com OpenAI |
 | [`features/mensagens-rapidas.md`](features/mensagens-rapidas.md) | Botão de mensagens que acompanha a navegação |
+| [`features/catalogo-de-modelos.md`](features/catalogo-de-modelos.md) | Como a lista de modelos de IA se mantém em dia: fontes, carência, padrão e como fixar uma linha |
 | [`interface-por-vinculo.md`](interface-por-vinculo.md) | Interface por membro e convite (Completa, Simplificada, personalizada) |
 | [`support-sessions.md`](support-sessions.md) | Acompanhamento administrativo por sessão — autoridade, somente leitura, saída e contratos OAuth |
 | [`white-label.md`](white-label.md) | Instalação com marca própria, também em [en](white-label.en.md) e [es](white-label.es.md) (traduções seladas pelo hash do original; ver `scripts/selar-traducao.ts`) |

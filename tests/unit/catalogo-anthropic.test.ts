@@ -6,37 +6,12 @@
  * a conversão é estreita, e os casos abaixo cobram mais o que ela RECUSA do que
  * o que ela aceita.
  *
- * As entradas são as linhas reais da OpenRouter gravadas numa instalação em
- * 13/11/2026 (nome, preço, contexto e capacidades).
+ * A derivação inteira (preço, capacidades, quem entra) é medida contra a lista
+ * real em `catalogo-fabricantes.test.ts`; aqui fica só a conversão do id.
  */
 import { describe, expect, it } from "vitest";
 
-import {
-  FONTE_ANTHROPIC_VIA_OPENROUTER,
-  derivarCatalogoDaAnthropic,
-  idNaAnthropic,
-} from "@/lib/ai/catalogo/anthropic";
-import type { ModeloDaOpenRouter } from "@/lib/ai/catalogo/openrouter";
-
-/** Dólares por token, como a OpenRouter publica. */
-const porToken = (dolaresPorMilhao: number) => String(dolaresPorMilhao / 1_000_000);
-
-const modelo = (
-  id: string,
-  nome: string,
-  entrada: number,
-  saida: number,
-  extra: Partial<ModeloDaOpenRouter> = {},
-): ModeloDaOpenRouter => ({
-  id,
-  name: nome,
-  description: "Claude is Anthropic's model. [Docs](https://example.com)",
-  context_length: 1_000_000,
-  architecture: { input_modalities: ["text", "image"] },
-  pricing: { prompt: porToken(entrada), completion: porToken(saida) },
-  supported_parameters: ["tools", "max_tokens"],
-  ...extra,
-});
+import { converterIdDaAnthropic, idNaAnthropic } from "@/lib/ai/catalogo/anthropic";
 
 describe("conversão do id", () => {
   it.each([
@@ -72,58 +47,41 @@ describe("conversão do id", () => {
   });
 });
 
-describe("derivação do catálogo", () => {
-  const daOrigem: ModeloDaOpenRouter[] = [
-    modelo("anthropic/claude-opus-5.5", "Anthropic: Claude Opus 5.5", 4, 20),
-    modelo("anthropic/claude-opus-5.5:batch", "Anthropic: Claude Opus 5.5 (batch)", 2, 10),
-    modelo("anthropic/claude-haiku-5.5", "Anthropic: Claude Haiku 5.5", 0.1, 0.5),
-    modelo("anthropic/claude-opus-4.8", "Anthropic: Claude Opus 4.8", 5, 25),
-    modelo("openai/gpt-5.6-sol", "OpenAI: GPT-5.6 Sol", 4, 20),
-  ];
-
-  it("traz só os aliases de geração 5+, no provedor da Anthropic", () => {
-    const linhas = derivarCatalogoDaAnthropic(daOrigem);
-    expect(linhas.map((l) => l.model_id).sort()).toEqual(["claude-haiku-5-5", "claude-opus-5-5"]);
-    for (const l of linhas) {
-      expect(l.provider).toBe("anthropic");
-      expect(l.source).toBe(FONTE_ANTHROPIC_VIA_OPENROUTER);
-    }
-  });
-
-  it("o preço é o da tabela, em centavos por milhão", () => {
-    const opus = derivarCatalogoDaAnthropic(daOrigem).find((l) => l.model_id === "claude-opus-5-5");
-    expect(opus?.input_price_per_million_cents).toBe(400);
-    expect(opus?.output_price_per_million_cents).toBe(2000);
-    const haiku = derivarCatalogoDaAnthropic(daOrigem).find((l) => l.model_id === "claude-haiku-5-5");
-    expect(haiku?.input_price_per_million_cents).toBe(10);
-    expect(haiku?.output_price_per_million_cents).toBe(50);
-  });
-
-  it("o nome perde o prefixo do fabricante e a descrição em inglês fica de fora", () => {
-    const [opus] = derivarCatalogoDaAnthropic([daOrigem[0]!]);
-    expect(opus?.display_name).toBe("Claude Opus 5.5");
-    expect(opus?.description).toBeNull();
-    expect(opus?.context_window).toBe(1_000_000);
-    expect(opus?.supports_vision).toBe(true);
-    expect(opus?.supports_tools).toBe(true);
-  });
-
-  it("modelo sem ferramenta não entra — não serve de atendente", () => {
-    const semFerramenta = modelo("anthropic/claude-opus-5.5", "Anthropic: Claude Opus 5.5", 4, 20, {
-      supported_parameters: ["max_tokens"],
+describe("a conversão usada pela sincronização", () => {
+  it("geração 5 em diante entra sozinha", () => {
+    expect(converterIdDaAnthropic("anthropic/claude-opus-5.5")).toEqual({
+      id: "claude-opus-5-5",
+      entraSozinho: true,
     });
-    expect(derivarCatalogoDaAnthropic([semFerramenta])).toEqual([]);
-  });
-
-  it("modelo sem preço não entra — rodaria fora do teto de orçamento", () => {
-    const semPreco = modelo("anthropic/claude-opus-5.5", "Anthropic: Claude Opus 5.5", 4, 20, {
-      pricing: { prompt: null, completion: null },
+    expect(converterIdDaAnthropic("anthropic/claude-fable-5")).toEqual({
+      id: "claude-fable-5",
+      entraSozinho: true,
     });
-    expect(derivarCatalogoDaAnthropic([semPreco])).toEqual([]);
   });
 
-  it("id repetido na origem vira UMA linha (o upsert estouraria)", () => {
-    const linhas = derivarCatalogoDaAnthropic([daOrigem[0]!, daOrigem[0]!]);
-    expect(linhas).toHaveLength(1);
+  it.each([
+    ["anthropic/claude-haiku-4.5", "claude-haiku-4-5"],
+    ["anthropic/claude-opus-4.7", "claude-opus-4-7"],
+    ["anthropic/claude-sonnet-4.6", "claude-sonnet-4-6"],
+  ])("%s só ATUALIZA a linha que já existe (%s)", (daOpenRouter, naAnthropic) => {
+    // A geração 4.5+ estava no banco por migration e nunca era revista: o Opus
+    // 4.7 anunciou o triplo do preço por meses. Ela passa a ser mantida, mas
+    // não nasce — ninguém deve escolher um 4.x para um agente novo.
+    expect(converterIdDaAnthropic(daOpenRouter)).toEqual({ id: naAnthropic, entraSozinho: false });
+  });
+
+  it.each([
+    // Na Anthropic os ids da geração 4.0/4.1 têm data; o apelido sem ela não existe.
+    "anthropic/claude-opus-4",
+    "anthropic/claude-sonnet-4",
+    "anthropic/claude-opus-4.1",
+    // E tudo que a conversão estreita já recusava.
+    "anthropic/claude-opus-5.5:batch",
+    "anthropic/claude-mythos-5.2",
+    "anthropic/claude-3.5-sonnet",
+    "openai/claude-opus-5.5",
+    "",
+  ])("recusa %s", (id) => {
+    expect(converterIdDaAnthropic(id)).toBeNull();
   });
 });

@@ -12,22 +12,35 @@
  * OpenRouter é aberto), traduz e concilia. A regra da conciliação vive em
  * `lib/ai/catalogo/sincronizar.ts`; aqui é só borda e I/O.
  *
- * Do MESMO download saem duas fontes (`FONTES` abaixo):
+ * Do MESMO download saem cinco fontes:
  *  - `openrouter` — o catálogo inteiro, em `provider = 'openrouter'`;
- *  - `openrouter-anthropic` — os modelos da Anthropic de geração 5 em diante,
- *    em `provider = 'anthropic'`, com o id da API da Anthropic. É o que faz o
- *    seletor do provedor "Anthropic (Claude)" receber modelo novo sem release.
- *    Ela grava AO LADO da curadoria das migrations e nunca toma uma linha
- *    curada para si (`preservados`). Ver `lib/ai/catalogo/anthropic.ts`.
+ *  - uma por fabricante (`FABRICANTES`, em `lib/ai/catalogo/fabricantes.ts`):
+ *    Anthropic, OpenAI, Google e DeepSeek, cada uma no seu `provider`, com o id
+ *    da API do fabricante. É o que faz o seletor de quem usa a chave do próprio
+ *    fabricante receber modelo novo, preço em dia e aposentadoria sem release.
+ *
+ * As fontes dos fabricantes fazem uma SEGUNDA consulta, por modelo
+ * (`/models/{id}/endpoints`): a lista geral diz que o modelo existe em algum
+ * hospedeiro; só essa diz se o próprio fabricante ainda o serve, a que preço e
+ * com que parâmetros. Consulta que não responde não aposenta ninguém — a linha
+ * fica como está até a rodada seguinte.
+ *
+ * Por fim, o padrão de cada provedor é conferido (`fn_reparar_padrao_do_catalogo`):
+ * se o modelo padrão foi aposentado, o padrão passa ao mais novo da mesma
+ * família. Só nesse caso — escolher o padrão continua sendo decisão de gente.
  *
  * O que ele deliberadamente NÃO faz:
  *
  *  - **não apaga nada.** Modelo que sai da origem recebe `deprecated_at`. A
  *    linha continua referenciada pelo histórico de custo, e apagá-la faria o
  *    relatório do mês passado perder o preço com que a conta foi somada.
- *  - **não toca em linha de outra origem.** `source = 'manual'` é a curadoria
- *    que veio nas migrations; varrer a tabela inteira apagaria os defaults
- *    recomendados sem o operador nunca saber por quê.
+ *  - **não toca em linha de outra origem automática**, e nunca muda o nome, a
+ *    descrição ou o padrão que a curadoria das migrations escreveu. O que as
+ *    fontes dos fabricantes assumem das linhas curadas são os FATOS — preço,
+ *    capacidades, data de saída.
+ *  - **não troca o modelo de nenhum agente.** Aposentar uma linha a tira do
+ *    seletor; quem já a usa segue usando. (Avisar o dono desse agente é a
+ *    entrega 4 da issue #385 — hoje não há aviso.)
  *  - **não aceita resposta suspeita.** Origem devolvendo menos da metade do que
  *    já conhecíamos aborta a rodada — ver o piso de sanidade. Catálogo
  *    desatualizado é recuperável; catálogo esvaziado por um soluço de rede
@@ -47,19 +60,25 @@ import type { NextRequest } from "next/server";
 import { autorizaCron } from "@/lib/auth/cron-auth";
 import { fail, ok } from "@/lib/api/wrappers";
 import {
-  FONTE_ANTHROPIC_VIA_OPENROUTER,
-  derivarCatalogoDaAnthropic,
-} from "@/lib/ai/catalogo/anthropic";
+  FABRICANTES,
+  candidatosDoFabricante,
+  derivarDoFabricante,
+  type RegraDoFabricante,
+} from "@/lib/ai/catalogo/fabricantes";
 import {
   FONTE_OPENROUTER,
   traduzirCatalogo,
-  type LinhaDeCatalogo,
+  type EndpointDaOpenRouter,
   type ModeloDaOpenRouter,
 } from "@/lib/ai/catalogo/openrouter";
 import {
   CatalogoSuspeitoError,
+  FONTE_DA_CURADORIA,
+  PISO_DE_SANIDADE,
   planejarSincronizacao,
+  type LinhaDaOrigem,
   type ModeloExistente,
+  type OpcoesDoPlano,
 } from "@/lib/ai/catalogo/sincronizar";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -69,6 +88,28 @@ export const dynamic = "force-dynamic";
 
 const ENDPOINT_DO_CATALOGO = "https://openrouter.ai/api/v1/models";
 const TIMEOUT_MS = 20_000;
+/** Cada conferência de `/endpoints` é pequena; quinze segundos já é a origem com problema. */
+const TIMEOUT_DA_CONFERENCIA_MS = 15_000;
+const CONFERENCIAS_EM_PARALELO = 6;
+/**
+ * O teto de TODAS as conferências da rodada, dos quatro fabricantes juntos. O
+ * agendador corta a requisição em 180 s (`docker/scheduler/entrypoint.sh`); o
+ * que não couber em 90 s fica "sem confirmação" e é conferido amanhã, em vez de
+ * derrubar a rodada inteira. O prazo nasce UMA vez, em `conferenciasComPrazo`.
+ */
+const TETO_DAS_CONFERENCIAS_MS = 90_000;
+/**
+ * Quanto tempo um modelo de fabricante pode ficar fora da origem antes de sair
+ * do seletor. Uma semana cobre indisponibilidade e reorganização da lista
+ * pública; quem tem data de saída anunciada não espera a carência.
+ */
+export const CARENCIA_DO_FABRICANTE_MS = 7 * 24 * 60 * 60 * 1000;
+/** O PostgREST corta a resposta em 1000 linhas (`PGRST_DB_MAX_ROWS`). */
+const PAGINA = 1000;
+/** Ids por `in(...)`: a lista vai na URL, e URL tem limite. */
+const LOTE_DE_IDS = 100;
+
+type Admin = ReturnType<typeof createAdminClient>;
 
 export interface ResultadoDaSincronizacao {
   fonte: string;
@@ -76,114 +117,213 @@ export interface ResultadoDaSincronizacao {
   gravados: number;
   depreciados: number;
   ressuscitados: number;
-  /** Vieram da origem, mas a linha é da curadoria — ficaram como estavam. */
+  /** Vieram da origem, mas a linha é de outra fonte automática — ficaram como estavam. */
   preservados: number;
+  /** Linhas da curadoria das migrations que passaram a ser mantidas por esta fonte. */
+  adotados?: number;
+  /** Fora da origem, dentro da carência: seguem no seletor por enquanto. */
+  ausentes?: number;
+  /** Modelos cuja conferência não respondeu: ficaram como estavam. */
+  semConfirmacao?: number;
   /** A rodada desta fonte foi recusada pelo piso de sanidade. */
   recusado?: true;
   motivo?: string;
 }
 
-/**
- * Uma fonte = um recorte da MESMA resposta da OpenRouter, gravado com a sua
- * própria `source`. As duas compartilham o download (uma requisição por dia) e
- * nada mais: cada uma lê, deprecia e conta só o que é dela.
- */
-interface FonteDoCatalogo {
-  fonte: string;
-  /** O `provider` em que esta fonte grava — onde ela pode encontrar outro dono. */
+export interface PadraoMovido {
   provider: string;
-  derivar: (modelos: readonly ModeloDaOpenRouter[]) => LinhaDeCatalogo[];
+  de: string;
+  para: string;
 }
 
-const FONTES: readonly FonteDoCatalogo[] = [
-  { fonte: FONTE_OPENROUTER, provider: "openrouter", derivar: traduzirCatalogo },
-  // Os modelos da Anthropic oferecidos com a chave da PRÓPRIA Anthropic. Sem
-  // esta fonte, o seletor do provedor "Anthropic (Claude)" só mudava com uma
-  // migration — e parou em agosto/2026. Ver `lib/ai/catalogo/anthropic.ts`.
-  {
-    fonte: FONTE_ANTHROPIC_VIA_OPENROUTER,
-    provider: "anthropic",
-    derivar: derivarCatalogoDaAnthropic,
-  },
-];
+export interface ResultadoDoCatalogo {
+  fontes: ResultadoDaSincronizacao[];
+  /** Provedores cujo padrão foi aposentado e passou ao sucessor da mesma família. */
+  padroesMovidos: PadraoMovido[];
+}
+
+/** Quem serve cada modelo: id da lista pública → `/endpoints`, ou `null` se não respondeu. */
+export type BuscarEndpoints = (
+  idsDaOpenRouter: readonly string[],
+) => Promise<Map<string, EndpointDaOpenRouter[] | null>>;
+
+interface LinhaNoBanco extends ModeloExistente {
+  source: string;
+}
 
 /**
  * Separado do handler para o teste exercitar a REGRA sem montar request/auth —
  * mesmo padrão de `recover-stuck-messages`.
  */
 export async function sincronizarCatalogo(
-  admin: ReturnType<typeof createAdminClient>,
+  admin: Admin,
   buscar: () => Promise<ModeloDaOpenRouter[]>,
-): Promise<ResultadoDaSincronizacao[]> {
+  buscarEndpoints: BuscarEndpoints,
+  agora: Date = new Date(),
+): Promise<ResultadoDoCatalogo> {
   const modelos = await buscar();
-  const resultados: ResultadoDaSincronizacao[] = [];
-  for (const fonte of FONTES) {
-    try {
-      resultados.push(await sincronizarFonte(admin, fonte, modelos));
-    } catch (err) {
-      // Uma fonte recusada não derruba a outra: o piso de sanidade é POR
-      // fonte, porque cada uma conhece o próprio tamanho.
-      if (!(err instanceof CatalogoSuspeitoError)) throw err;
-      resultados.push({
-        fonte: fonte.fonte,
-        recebidos: err.recebidos,
-        gravados: 0,
-        depreciados: 0,
-        ressuscitados: 0,
-        preservados: 0,
-        recusado: true,
-        motivo: err.message,
-      });
-    }
+  const fontes: ResultadoDaSincronizacao[] = [];
+
+  fontes.push(
+    await recusandoOSuspeito(FONTE_OPENROUTER, () => sincronizarOpenRouter(admin, modelos, agora)),
+  );
+  for (const regra of FABRICANTES) {
+    fontes.push(
+      await recusandoOSuspeito(regra.fonte, () =>
+        sincronizarFabricante(admin, regra, modelos, buscarEndpoints, agora),
+      ),
+    );
   }
-  return resultados;
+
+  return { fontes, padroesMovidos: await repararPadroes(admin) };
 }
 
-async function sincronizarFonte(
-  admin: ReturnType<typeof createAdminClient>,
-  fonte: FonteDoCatalogo,
-  modelos: readonly ModeloDaOpenRouter[],
+/**
+ * Uma fonte recusada não derruba as outras: o piso de sanidade é POR fonte,
+ * porque cada uma conhece o próprio tamanho.
+ */
+async function recusandoOSuspeito(
+  fonte: string,
+  rodar: () => Promise<ResultadoDaSincronizacao>,
 ): Promise<ResultadoDaSincronizacao> {
-  const daOrigem = fonte.derivar(modelos);
+  try {
+    return await rodar();
+  } catch (err) {
+    if (!(err instanceof CatalogoSuspeitoError)) throw err;
+    return {
+      fonte,
+      recebidos: err.recebidos,
+      gravados: 0,
+      depreciados: 0,
+      ressuscitados: 0,
+      preservados: 0,
+      recusado: true,
+      motivo: err.message,
+    };
+  }
+}
 
-  const { data: existentes, error: erroLeitura } = await admin
-    .from("ai_models")
-    .select("model_id, deprecated_at")
-    .eq("source", fonte.fonte);
-  if (erroLeitura) throw new Error(`catalogo_leitura_falhou: ${erroLeitura.message}`);
+/** O catálogo inteiro da OpenRouter, em `provider = 'openrouter'` — sem adoção e sem carência. */
+async function sincronizarOpenRouter(
+  admin: Admin,
+  modelos: readonly ModeloDaOpenRouter[],
+  agora: Date,
+): Promise<ResultadoDaSincronizacao> {
+  const noBanco = await lerLinhasDoProvedor(admin, "openrouter");
+  return conciliar(admin, {
+    fonte: FONTE_OPENROUTER,
+    provider: "openrouter",
+    daOrigem: traduzirCatalogo(modelos),
+    proprias: noBanco.filter((l) => l.source === FONTE_OPENROUTER),
+    // Aqui a curadoria é de outro dono, como sempre foi: nenhuma migration
+    // semeia `provider = 'openrouter'`, e se semear a linha é dela.
+    idsDeOutraOrigem: new Set(
+      noBanco.filter((l) => l.source !== FONTE_OPENROUTER).map((l) => l.model_id),
+    ),
+    opcoes: { agora },
+  });
+}
 
-  // Quem já tem o mesmo `(provider, model_id)` com outra origem — a curadoria
-  // das migrations. O upsert abaixo é por `(provider, model_id)` e, sem este
-  // filtro, tomaria a linha curada para si.
-  const { data: deOutraOrigem, error: erroOutraOrigem } = await admin
-    .from("ai_models")
-    .select("model_id")
-    .eq("provider", fonte.provider)
-    .neq("source", fonte.fonte);
-  if (erroOutraOrigem) throw new Error(`catalogo_leitura_falhou: ${erroOutraOrigem.message}`);
-
-  const plano = planejarSincronizacao(
-    daOrigem,
-    (existentes ?? []) as ModeloExistente[],
-    new Set(((deOutraOrigem ?? []) as Array<{ model_id: string }>).map((l) => l.model_id)),
+async function sincronizarFabricante(
+  admin: Admin,
+  regra: RegraDoFabricante,
+  modelos: readonly ModeloDaOpenRouter[],
+  buscarEndpoints: BuscarEndpoints,
+  agora: Date,
+): Promise<ResultadoDaSincronizacao> {
+  const noBanco = await lerLinhasDoProvedor(admin, regra.provider);
+  const tocaveis = noBanco.filter(
+    (l) => l.source === regra.fonte || l.source === FONTE_DA_CURADORIA,
   );
 
-  const agora = new Date().toISOString();
+  const candidatos = candidatosDoFabricante(
+    regra,
+    modelos,
+    new Set(tocaveis.map((l) => l.model_id)),
+  );
+  const endpoints = await buscarEndpoints(candidatos.map((c) => c.idDaOpenRouter));
+  const { linhas, semConfirmacao } = derivarDoFabricante(regra, candidatos, endpoints);
+
+  // Mais da metade das conferências sem resposta é a origem com problema, não
+  // o fabricante aposentando meio catálogo. Mesma régua do piso de sanidade.
+  const semResposta = candidatos.filter(
+    (c) => (endpoints.get(c.idDaOpenRouter) ?? null) === null,
+  ).length;
+  if (candidatos.length > 0 && semResposta > candidatos.length * (1 - PISO_DE_SANIDADE)) {
+    throw new CatalogoSuspeitoError(candidatos.length - semResposta, candidatos.length);
+  }
+
+  const resultado = await conciliar(admin, {
+    fonte: regra.fonte,
+    provider: regra.provider,
+    daOrigem: linhas,
+    proprias: tocaveis,
+    idsDeOutraOrigem: new Set(noBanco.filter((l) => !tocaveis.includes(l)).map((l) => l.model_id)),
+    opcoes: {
+      agora,
+      carenciaMs: CARENCIA_DO_FABRICANTE_MS,
+      adotaCuradoria: true,
+      preservaTextos: true,
+      semConfirmacao: new Set(semConfirmacao),
+    },
+  });
+  return { ...resultado, semConfirmacao: semConfirmacao.length };
+}
+
+/** Planeja e grava UMA fonte. Tudo que escreve em `ai_models` passa por aqui. */
+async function conciliar(
+  admin: Admin,
+  args: {
+    fonte: string;
+    provider: string;
+    daOrigem: readonly LinhaDaOrigem[];
+    proprias: readonly ModeloExistente[];
+    idsDeOutraOrigem: ReadonlySet<string>;
+    opcoes: OpcoesDoPlano & { agora: Date };
+  },
+): Promise<ResultadoDaSincronizacao> {
+  const plano = planejarSincronizacao(
+    args.daOrigem,
+    args.proprias,
+    args.idsDeOutraOrigem,
+    args.opcoes,
+  );
+  const agora = args.opcoes.agora.toISOString();
+  // De quem são as linhas que esta fonte pode marcar ou aposentar. A curadoria
+  // entra só para quem a adota — e ali o único caso é data de saída vencida.
+  const donos = args.opcoes.adotaCuradoria ? [args.fonte, FONTE_DA_CURADORIA] : [args.fonte];
 
   if (plano.paraGravar.length > 0) {
     const { error } = await admin.from("ai_models").upsert(
-      plano.paraGravar.map((l) => ({ ...l, synced_at: agora, deprecated_at: null })),
+      // `missing_since: null` — quem veio da origem deixa de estar ausente.
+      plano.paraGravar.map((l) => ({
+        ...l,
+        synced_at: agora,
+        deprecated_at: null,
+        missing_since: null,
+      })),
       { onConflict: "provider,model_id" },
     );
     if (error) throw new Error(`catalogo_upsert_falhou: ${error.message}`);
   }
 
-  if (plano.paraDepreciar.length > 0) {
+  for (const ids of emLotes(plano.paraMarcarAusencia)) {
+    const { error } = await admin
+      .from("ai_models")
+      .update({ missing_since: agora })
+      .eq("provider", args.provider)
+      .in("source", donos)
+      .in("model_id", ids);
+    if (error) throw new Error(`catalogo_ausencia_falhou: ${error.message}`);
+  }
+
+  for (const ids of emLotes(plano.paraDepreciar)) {
     const { error } = await admin
       .from("ai_models")
       .update({ deprecated_at: agora })
-      .eq("source", fonte.fonte)
-      .in("model_id", plano.paraDepreciar);
+      .eq("provider", args.provider)
+      .in("source", donos)
+      .in("model_id", ids);
     if (error) throw new Error(`catalogo_depreciacao_falhou: ${error.message}`);
   }
 
@@ -191,13 +331,69 @@ async function sincronizarFonte(
   // reportado para o log distinguir "voltou" de "entrou agora" — sem isso, um
   // catálogo que oscila pareceria estável.
   return {
-    fonte: fonte.fonte,
-    recebidos: daOrigem.length,
+    fonte: args.fonte,
+    recebidos: args.daOrigem.length,
     gravados: plano.paraGravar.length,
     depreciados: plano.paraDepreciar.length,
     ressuscitados: plano.paraRessuscitar.length,
     preservados: plano.preservados.length,
+    adotados: plano.adotados.length,
+    ausentes: plano.paraMarcarAusencia.length + plano.emCarencia.length,
   };
+}
+
+function emLotes(ids: readonly string[]): string[][] {
+  const lotes: string[][] = [];
+  for (let i = 0; i < ids.length; i += LOTE_DE_IDS) lotes.push(ids.slice(i, i + LOTE_DE_IDS));
+  return lotes;
+}
+
+/**
+ * Todas as linhas de um provedor, em páginas.
+ *
+ * Sem paginar, a leitura para em 1000 linhas e não avisa — e o efeito aqui é
+ * mudo: a linha que ficou de fora da leitura nunca é vista como "sumiu da
+ * origem", então nunca é aposentada. O catálogo da OpenRouter tinha 588 linhas
+ * em 06/12/2026 e cresce toda semana.
+ */
+async function lerLinhasDoProvedor(admin: Admin, provider: string): Promise<LinhaNoBanco[]> {
+  const todas: LinhaNoBanco[] = [];
+  for (let de = 0; ; de += PAGINA) {
+    const { data, error } = await admin
+      .from("ai_models")
+      .select(
+        "model_id, source, deprecated_at, missing_since, retires_at, display_name, description",
+      )
+      .eq("provider", provider)
+      .order("model_id", { ascending: true })
+      .range(de, de + PAGINA - 1);
+    if (error) throw new Error(`catalogo_leitura_falhou: ${error.message}`);
+    const pagina = (data ?? []) as LinhaNoBanco[];
+    todas.push(...pagina);
+    if (pagina.length < PAGINA) return todas;
+  }
+}
+
+/**
+ * Padrão aposentado passa ao mais novo da mesma família. A regra mora no banco
+ * (`fn_reparar_padrao_do_catalogo`) porque a atualização do sistema reaplica o
+ * `baseline.sql`, que regrava os padrões das migrations antigas — e a mesma
+ * função é chamada no fim dele. Uma regra, dois chamadores.
+ *
+ * Falha aqui não desfaz a sincronização que já aconteceu: registra e segue.
+ */
+async function repararPadroes(admin: Admin): Promise<PadraoMovido[]> {
+  const { data, error } = await admin.rpc("fn_reparar_padrao_do_catalogo");
+  if (error) {
+    logger.error("[sync-model-catalog] conferência do padrão falhou", { error: error.message });
+    return [];
+  }
+  const trocas = (data ?? []) as Array<{
+    provider: string;
+    previous_model: string;
+    new_model: string;
+  }>;
+  return trocas.map((l) => ({ provider: l.provider, de: l.previous_model, para: l.new_model }));
 }
 
 async function buscarDaOpenRouter(): Promise<ModeloDaOpenRouter[]> {
@@ -211,6 +407,60 @@ async function buscarDaOpenRouter(): Promise<ModeloDaOpenRouter[]> {
     throw new Error("catalogo_origem_shape_inesperado — a resposta não trouxe `data` como lista");
   }
   return json.data;
+}
+
+/**
+ * Confere quem serve cada modelo, poucos por vez e com teto de tempo.
+ *
+ * Nunca lança: uma conferência que falha vira `null` ("não sei"), e quem decide
+ * o que fazer com o não-saber é a sincronização — que não aposenta ninguém por
+ * silêncio.
+ */
+export function conferenciasComPrazo(tetoMs: number = TETO_DAS_CONFERENCIAS_MS): BuscarEndpoints {
+  const prazo = Date.now() + tetoMs;
+  return (ids) => buscarEndpointsDaOpenRouter(ids, prazo);
+}
+
+async function buscarEndpointsDaOpenRouter(
+  ids: readonly string[],
+  prazo: number,
+): Promise<Map<string, EndpointDaOpenRouter[] | null>> {
+  const respostas = new Map<string, EndpointDaOpenRouter[] | null>();
+  const fila = [...new Set(ids)];
+
+  const trabalhador = async (): Promise<void> => {
+    for (;;) {
+      const id = fila.shift();
+      if (id === undefined) return;
+      const resta = prazo - Date.now();
+      respostas.set(
+        id,
+        resta <= 0 ? null : await umEndpoint(id, Math.min(TIMEOUT_DA_CONFERENCIA_MS, resta)),
+      );
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(CONFERENCIAS_EM_PARALELO, fila.length) }, () => trabalhador()),
+  );
+  return respostas;
+}
+
+async function umEndpoint(id: string, timeoutMs: number): Promise<EndpointDaOpenRouter[] | null> {
+  try {
+    // O id vem da própria lista da origem; cada pedaço é codificado para que
+    // nenhum caractere dele consiga mudar o caminho da requisição.
+    const caminho = id.split("/").map(encodeURIComponent).join("/");
+    const res = await fetch(`${ENDPOINT_DO_CATALOGO}/${caminho}/endpoints`, {
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { accept: "application/json" },
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { data?: { endpoints?: unknown } };
+    const endpoints = json.data?.endpoints;
+    return Array.isArray(endpoints) ? (endpoints as EndpointDaOpenRouter[]) : null;
+  } catch {
+    return null;
+  }
 }
 
 // Esta rota aceitava SÓ o primeiro segredo definido (`INTERNAL_CRON_SECRET ||
@@ -232,8 +482,12 @@ async function handler(req: NextRequest): Promise<Response> {
   const bloqueioDeLicenca = await guardaDeLicenca("cron");
   if (bloqueioDeLicenca) return bloqueioDeLicenca;
   try {
-    const resultados = await sincronizarCatalogo(createAdminClient(), buscarDaOpenRouter);
-    for (const r of resultados) {
+    const resultado = await sincronizarCatalogo(
+      createAdminClient(),
+      buscarDaOpenRouter,
+      conferenciasComPrazo(),
+    );
+    for (const r of resultado.fontes) {
       if (r.recusado) {
         // Não é erro do servidor: a origem respondeu, e nós recusamos. 200 com o
         // motivo, para o agendador não tratar como incidente e ficar retentando
@@ -246,7 +500,13 @@ async function handler(req: NextRequest): Promise<Response> {
         logger.info("[sync-model-catalog] concluído", { ...r, request_id: requestId });
       }
     }
-    return ok({ fontes: resultados }, { requestId });
+    for (const p of resultado.padroesMovidos) {
+      logger.warn("[sync-model-catalog] padrão aposentado passou ao sucessor", {
+        ...p,
+        request_id: requestId,
+      });
+    }
+    return ok(resultado, { requestId });
   } catch (err) {
     const detalhe = err instanceof Error ? err.message : String(err);
     logger.error("[sync-model-catalog] falhou", { error: detalhe, request_id: requestId });

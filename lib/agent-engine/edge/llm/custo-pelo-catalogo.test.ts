@@ -11,7 +11,7 @@ const UM_MILHAO: TokenUsage = {
 };
 
 /** Um `db.query` que devolve linhas fixas e guarda o que foi perguntado. */
-function bancoCom(linhas: Array<{ entrada: unknown; saida: unknown }>) {
+function bancoCom(linhas: Array<{ entrada: unknown; saida: unknown; leitura_do_cache?: unknown }>) {
   const perguntas: Array<{ sql: string; params: unknown[] }> = [];
   const db = {
     query: async (sql: string, params: unknown[]) => {
@@ -39,7 +39,34 @@ describe("custoPeloCatalogo", () => {
       ["anthropic/claude-opus-5.5", "claude-opus-5.5"],
       "anthropic/claude-opus-5.5",
     ]);
-    expect(perguntas[0]?.sql).toContain("deprecated_at is null");
+  });
+
+  it("modelo aposentado continua com preço — a linha viva só vence no desempate", async () => {
+    // Um agente publicado segue rodando no modelo que saiu do seletor. Com o
+    // filtro `deprecated_at is null` na cláusula WHERE, a chamada dele saía com
+    // custo nulo, e o teto de orçamento soma nulo como zero.
+    const { db, perguntas } = bancoCom([{ entrada: 125, saida: 1000 }]);
+    await custoPeloCatalogo(db, "openai", "gpt-5", UM_MILHAO, "1h");
+    const sql = perguntas[0]!.sql;
+    const onde = sql.slice(sql.indexOf("where"), sql.indexOf("order by"));
+    expect(onde).not.toContain("deprecated_at");
+    expect(sql.slice(sql.indexOf("order by"))).toContain("(deprecated_at is null) desc");
+  });
+
+  it("o preço de leitura do cache que a origem informa é o que vale", async () => {
+    // GPT-6.2 Sol na OpenAI: US$ 5 de entrada, US$ 0,50 lido do cache. Cobrar o
+    // cache como entrada cheia contava dez vezes o gasto de uma conversa longa.
+    const { db } = bancoCom([{ entrada: "500", saida: "3000", leitura_do_cache: "50" }]);
+    const tudoDoCache: TokenUsage = { ...UM_MILHAO, cacheReadTokens: 1_000_000 };
+    expect(await custoPeloCatalogo(db, "openai", "gpt-6.2-sol", tudoDoCache, "1h")).toBeCloseTo(50, 6);
+  });
+
+  it("sem preço de cache informado, vale a regra conservadora de antes", async () => {
+    const tudoDoCache: TokenUsage = { ...UM_MILHAO, cacheReadTokens: 1_000_000 };
+    const semColuna = bancoCom([{ entrada: 500, saida: 3000 }]);
+    const comNulo = bancoCom([{ entrada: 500, saida: 3000, leitura_do_cache: null }]);
+    expect(await custoPeloCatalogo(semColuna.db, "openai", "gpt-x", tudoDoCache, "1h")).toBeCloseTo(500, 6);
+    expect(await custoPeloCatalogo(comNulo.db, "openai", "gpt-x", tudoDoCache, "1h")).toBeCloseTo(500, 6);
   });
 
   it("catálogo sem a linha → null (desconhecido, nunca zero)", async () => {

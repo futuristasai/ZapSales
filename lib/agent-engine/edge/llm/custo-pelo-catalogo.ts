@@ -9,8 +9,21 @@
  * `cost_cents = null` — e o teto de orçamento soma `coalesce(cost_cents, 0)`,
  * então o modelo mais novo (e quase sempre o mais caro) rodava FORA do teto.
  *
- * A tabela continua vencendo: ela tem o preço exato de cache, que o catálogo
- * não guarda. Este caminho só roda quando ela devolveu null.
+ * A tabela continua vencendo: é preço conferido à mão na página do fabricante.
+ * Este caminho só roda quando ela devolveu null.
+ *
+ * Duas coisas mudaram em 06/12/2026, com o catálogo dos fabricantes automático:
+ *
+ *  - **O preço de leitura do cache vem junto**, quando a origem o informa. Antes
+ *    o cache era cobrado como entrada cheia fora da Anthropic — conservador
+ *    quando ninguém usava modelo fora da tabela, e errado em 20× no GPT-6.2 Sol
+ *    (US$ 0,10 lido do cache contra US$ 2,00 de entrada): numa conversa longa a
+ *    maior parte da entrada vem do cache, o gasto contado triplicava e o teto de
+ *    orçamento calava o agente antes da hora.
+ *  - **Modelo aposentado continua com preço.** O filtro `deprecated_at is null`
+ *    fazia a chamada de um agente que ainda roda num modelo retirado do seletor
+ *    sair com custo nulo — fora do teto. A linha viva vence a aposentada quando
+ *    há as duas; a aposentada vale mais que nenhuma.
  *
  * Nunca lança: a chamada ao modelo já aconteceu e foi paga, e uma falha aqui
  * não pode impedir a linha de `llm_calls` de ser gravada. Na dúvida, null —
@@ -37,14 +50,15 @@ export async function custoPeloCatalogo(
     const { rows } = await db.query<{
       entrada: string | number | null;
       saida: string | number | null;
+      leitura_do_cache?: string | number | null;
     }>(
       `select input_price_per_million_cents as entrada,
-              output_price_per_million_cents as saida
+              output_price_per_million_cents as saida,
+              cache_read_price_per_million_cents as leitura_do_cache
          from public.ai_models
         where provider = $1
           and model_id = any($2::text[])
-          and deprecated_at is null
-        order by (model_id = $3) desc
+        order by (deprecated_at is null) desc, (model_id = $3) desc
         limit 1`,
       [provider, [model, semPrefixo], model],
     );
@@ -54,6 +68,9 @@ export async function custoPeloCatalogo(
       provider,
       linha.entrada === null ? null : Number(linha.entrada),
       linha.saida === null ? null : Number(linha.saida),
+      linha.leitura_do_cache === null || linha.leitura_do_cache === undefined
+        ? null
+        : Number(linha.leitura_do_cache),
     );
     return preco === null ? null : custoComPreco(preco, usage, cacheTtl);
   } catch {

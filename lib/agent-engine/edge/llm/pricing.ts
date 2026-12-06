@@ -161,13 +161,20 @@ export function costCents(model: string, usage: TokenUsage, cacheTtl: CacheTtl =
  * NULL — o teto de orçamento não somaria um centavo dele, que é o defeito 1 do
  * cabeçalho voltando por outra porta.
  *
- * O catálogo só tem entrada e saída; o cache é derivado, sempre na direção de
- * cobrar A MAIS (um teto que subestima é um teto que não segura):
+ * A LEITURA do cache usa o preço que o catálogo guarda
+ * (`cache_read_price_per_million_cents`), quando ele existe: é o número que o
+ * endpoint do próprio fabricante declara. Sem ele, e para a GRAVAÇÃO, o cache é
+ * derivado, sempre na direção de cobrar A MAIS (um teto que subestima é um teto
+ * que não segura):
  *  - **Anthropic** publica multiplicadores estáveis — gravação 1.25× (5 min) e
  *    2× (1 h). A leitura é 0.1× na geração 4 e 5, e MENOS que isso da 5.5 em
  *    diante; 0.1× fica do lado seguro.
  *  - **Demais provedores**: cache cobrado como entrada cheia. Cada um tem a sua
  *    regra, e chutar um desconto seria inventar preço.
+ *
+ * O preço de leitura nunca passa do de entrada: uma origem que informasse cache
+ * mais caro que a entrada estaria errada, e o teto do lado seguro já é a
+ * entrada cheia.
  *
  * `null` quando o catálogo não tem os dois preços — preço desconhecido continua
  * desconhecido, nunca vira zero.
@@ -176,15 +183,28 @@ export function precoDerivadoDoCatalogo(
   provider: string,
   entradaCentsPorMilhao: number | null,
   saidaCentsPorMilhao: number | null,
+  leituraDoCacheCentsPorMilhao: number | null = null,
 ): Preco | null {
   if (entradaCentsPorMilhao === null || saidaCentsPorMilhao === null) return null;
   if (!Number.isFinite(entradaCentsPorMilhao) || !Number.isFinite(saidaCentsPorMilhao)) return null;
   const input = entradaCentsPorMilhao / 100;
   const output = saidaCentsPorMilhao / 100;
+  const leituraInformada =
+    leituraDoCacheCentsPorMilhao !== null &&
+    Number.isFinite(leituraDoCacheCentsPorMilhao) &&
+    leituraDoCacheCentsPorMilhao >= 0
+      ? Math.min(leituraDoCacheCentsPorMilhao / 100, input)
+      : null;
   if (provider === 'anthropic') {
-    return { input, output, cacheRead: input * 0.1, cacheWrite5m: input * 1.25, cacheWrite1h: input * 2 };
+    return {
+      input,
+      output,
+      cacheRead: leituraInformada ?? input * 0.1,
+      cacheWrite5m: input * 1.25,
+      cacheWrite1h: input * 2,
+    };
   }
-  return { input, output, cacheRead: input, cacheWrite5m: input, cacheWrite1h: input };
+  return { input, output, cacheRead: leituraInformada ?? input, cacheWrite5m: input, cacheWrite1h: input };
 }
 
 /** Custo em CENTS com um preço já resolvido (da tabela ou do catálogo). */

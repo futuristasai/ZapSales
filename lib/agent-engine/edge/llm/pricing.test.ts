@@ -296,6 +296,24 @@ describe("precoDerivadoDoCatalogo — modelo que a tabela ainda não conhece", (
     ).toBeCloseTo(200, 6);
   });
 
+  it("leitura do cache informada pelo catálogo vence a regra geral", () => {
+    const openai = precoDerivadoDoCatalogo("openai", 500, 3000, 50)!;
+    expect(custoComPreco(openai, { ...NADA, inputTokens: UM_MILHAO, cacheReadTokens: UM_MILHAO })).toBeCloseTo(50, 6);
+    // Na Anthropic também: o informado substitui o multiplicador.
+    const anthropic = precoDerivadoDoCatalogo("anthropic", 1000, 5000, 80)!;
+    expect(custoComPreco(anthropic, { ...NADA, inputTokens: UM_MILHAO, cacheReadTokens: UM_MILHAO })).toBeCloseTo(80, 6);
+  });
+
+  it("leitura do cache nunca custa MAIS que a entrada, e valor inválido é ignorado", () => {
+    // Dado estranho na origem não pode inflar o gasto contado.
+    const caro = precoDerivadoDoCatalogo("openai", 500, 3000, 9000)!;
+    expect(custoComPreco(caro, { ...NADA, inputTokens: UM_MILHAO, cacheReadTokens: UM_MILHAO })).toBeCloseTo(500, 6);
+    for (const invalido of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
+      const p = precoDerivadoDoCatalogo("openai", 500, 3000, invalido)!;
+      expect(custoComPreco(p, { ...NADA, inputTokens: UM_MILHAO, cacheReadTokens: UM_MILHAO })).toBeCloseTo(500, 6);
+    }
+  });
+
   it("preço ausente continua desconhecido — nunca vira zero", () => {
     expect(precoDerivadoDoCatalogo("anthropic", null, 5000)).toBeNull();
     expect(precoDerivadoDoCatalogo("anthropic", 1000, null)).toBeNull();
