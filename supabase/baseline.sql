@@ -47598,6 +47598,105 @@ grant  execute on function public.fn_agent_tool_signals(uuid, uuid, timestamptz)
 
 notify pgrst, 'reload schema';
 
+-- ---- catálogo dos fabricantes: colunas e funções do padrão (migration 0574) ----
+--
+-- Metade de CIMA do bloco da 0574. Fica aqui, antes da varredura de anon, porque
+-- cria função — e nenhuma função é criada depois da varredura. A metade de baixo
+-- (dados, dono das linhas e o padrão do Google) está no fim do arquivo, porque
+-- precisa rodar depois dos blocos que regravam os padrões das migrations antigas.
+
+-- ---------------------------------------------------------------------------
+-- 1. colunas
+-- ---------------------------------------------------------------------------
+alter table public.ai_models add column if not exists retires_at timestamptz;
+alter table public.ai_models add column if not exists missing_since timestamptz;
+alter table public.ai_models add column if not exists cache_read_price_per_million_cents integer;
+
+comment on column public.ai_models.retires_at is
+  'Migration 0574: a data que o fabricante anunciou para desligar o modelo. Nulo = sem anúncio. Passada a data, a sincronização o aposenta (deprecated_at) sem esperar carência.';
+comment on column public.ai_models.missing_since is
+  'Migration 0574: desde quando a origem não traz esta linha. Nulo = veio na última sincronização. Linha de fabricante ausente por 7 dias seguidos é aposentada.';
+comment on column public.ai_models.cache_read_price_per_million_cents is
+  'Migration 0574: preço, em centavos por milhão, do token de entrada lido do cache. Nulo = a origem não informa (o custo cai na regra conservadora de pricing.ts).';
+comment on column public.ai_models.source is
+  'Migration 0127, revista na 0574: ''manual'' (semeada por migration) ou o nome do sincronizador (''openrouter'', ''openrouter-openai'', ''openrouter-google'', ''openrouter-anthropic'', ''openrouter-deepseek''). As fontes dos fabricantes adotam as linhas ''manual'' do seu provedor; nenhuma fonte toca em linha de outra origem.';
+
+-- ---------------------------------------------------------------------------
+-- 5. o padrão segue a família
+-- ---------------------------------------------------------------------------
+
+-- O modelo vivo mais novo da MESMA família de `p_model_id`, no mesmo provedor.
+-- Família = o id sem os números de versão: `gpt-5.6-terra` e `gpt-6.1-terra`
+-- viram `gpt-#-terra`; `claude-sonnet-5` e `claude-sonnet-5-5`, `claude-sonnet-#`;
+-- `gemini-3.5-flash` e `gemini-3.5-flash-lite` são famílias DIFERENTES.
+-- Nulo quando não há sucessor — quem chama decide o que fazer sem ele.
+create or replace function public.fn_sucessor_no_catalogo(p_provider text, p_model_id text)
+returns text
+language sql
+stable
+set search_path = public, pg_temp
+as $$
+  select m.model_id
+    from public.ai_models m
+   where m.provider = p_provider
+     and m.model_id <> p_model_id
+     and m.deprecated_at is null
+     and m.retires_at is null
+     and m.supports_tools
+     and m.input_price_per_million_cents is not null
+     and m.output_price_per_million_cents is not null
+     and regexp_replace(m.model_id, '[0-9]+([.-][0-9]+)*', '#', 'g')
+       = regexp_replace(p_model_id, '[0-9]+([.-][0-9]+)*', '#', 'g')
+   order by coalesce((regexp_match(m.model_id, '([0-9]{1,6})'))[1]::int, 0) desc,
+            coalesce((regexp_match(m.model_id, '[0-9]{1,6}[.-]([0-9]{1,6})'))[1]::int, 0) desc,
+            m.model_id desc
+   limit 1
+$$;
+
+revoke execute on function public.fn_sucessor_no_catalogo(text, text) from public, anon, authenticated;
+grant  execute on function public.fn_sucessor_no_catalogo(text, text) to service_role;
+
+-- Para cada provedor cujo padrão foi aposentado ou tem data de saída: o padrão
+-- passa ao sucessor da família. Devolve uma linha por troca feita. Sem sucessor,
+-- nada muda (e nada é devolvido): um padrão velho ainda é melhor que nenhum.
+create or replace function public.fn_reparar_padrao_do_catalogo()
+returns table (provider text, previous_model text, new_model text)
+language plpgsql
+set search_path = public, pg_temp
+as $$
+#variable_conflict use_column
+declare
+  r record;
+  v_sucessor text;
+begin
+  for r in
+    select m.provider as provedor, m.model_id as modelo
+      from public.ai_models m
+     where m.is_default_for_provider
+       and (m.deprecated_at is not null or m.retires_at is not null)
+     order by m.provider
+  loop
+    v_sucessor := public.fn_sucessor_no_catalogo(r.provedor, r.modelo);
+    if v_sucessor is null then
+      continue;
+    end if;
+    -- O índice `ai_models_one_default_per_provider` é UNIQUE parcial e imediato:
+    -- limpar o anterior vem ANTES de marcar o novo.
+    update public.ai_models m set is_default_for_provider = false
+     where m.provider = r.provedor and m.is_default_for_provider;
+    update public.ai_models m set is_default_for_provider = true
+     where m.provider = r.provedor and m.model_id = v_sucessor;
+    provider := r.provedor;
+    previous_model := r.modelo;
+    new_model := v_sucessor;
+    return next;
+  end loop;
+end
+$$;
+
+revoke execute on function public.fn_reparar_padrao_do_catalogo() from public, anon, authenticated;
+grant  execute on function public.fn_reparar_padrao_do_catalogo() to service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ DE PROPÓSITO, NENHUMA FUNÇÃO É CRIADA DEPOIS DESTE BLOCO. Apêndice que cria
@@ -50464,21 +50563,8 @@ notify pgrst, 'reload schema';
 -- devolvem quatro linhas da Anthropic a `source = 'manual'` a cada atualização:
 -- é ele que entrega as linhas de volta à sincronização e refaz o padrão.
 -- O porquê de cada passo está no cabeçalho da migration. Idempotente.
--- ---------------------------------------------------------------------------
--- 1. colunas
--- ---------------------------------------------------------------------------
-alter table public.ai_models add column if not exists retires_at timestamptz;
-alter table public.ai_models add column if not exists missing_since timestamptz;
-alter table public.ai_models add column if not exists cache_read_price_per_million_cents integer;
-
-comment on column public.ai_models.retires_at is
-  'Migration 0574: a data que o fabricante anunciou para desligar o modelo. Nulo = sem anúncio. Passada a data, a sincronização o aposenta (deprecated_at) sem esperar carência.';
-comment on column public.ai_models.missing_since is
-  'Migration 0574: desde quando a origem não traz esta linha. Nulo = veio na última sincronização. Linha de fabricante ausente por 7 dias seguidos é aposentada.';
-comment on column public.ai_models.cache_read_price_per_million_cents is
-  'Migration 0574: preço, em centavos por milhão, do token de entrada lido do cache. Nulo = a origem não informa (o custo cai na regra conservadora de pricing.ts).';
-comment on column public.ai_models.source is
-  'Migration 0127, revista na 0574: ''manual'' (semeada por migration) ou o nome do sincronizador (''openrouter'', ''openrouter-openai'', ''openrouter-google'', ''openrouter-anthropic'', ''openrouter-deepseek''). As fontes dos fabricantes adotam as linhas ''manual'' do seu provedor; nenhuma fonte toca em linha de outra origem.';
+-- As colunas e as funções deste bloco estão ANTES da varredura de anon (procure
+-- "catálogo dos fabricantes: colunas e funções do padrão"). Aqui ficam só dados.
 
 -- ---------------------------------------------------------------------------
 -- 2. o Gemini 3.6 Flash, que vira o padrão do Google
@@ -50521,81 +50607,6 @@ update public.ai_models set source = 'openrouter-anthropic'
 update public.ai_models set source = 'openrouter-deepseek'
  where provider = 'deepseek' and source = 'manual' and not supports_embedding;
 
--- ---------------------------------------------------------------------------
--- 5. o padrão segue a família
--- ---------------------------------------------------------------------------
-
--- O modelo vivo mais novo da MESMA família de `p_model_id`, no mesmo provedor.
--- Família = o id sem os números de versão: `gpt-5.6-terra` e `gpt-6.1-terra`
--- viram `gpt-#-terra`; `claude-sonnet-5` e `claude-sonnet-5-5`, `claude-sonnet-#`;
--- `gemini-3.5-flash` e `gemini-3.5-flash-lite` são famílias DIFERENTES.
--- Nulo quando não há sucessor — quem chama decide o que fazer sem ele.
-create or replace function public.fn_sucessor_no_catalogo(p_provider text, p_model_id text)
-returns text
-language sql
-stable
-set search_path = public, pg_temp
-as $$
-  select m.model_id
-    from public.ai_models m
-   where m.provider = p_provider
-     and m.model_id <> p_model_id
-     and m.deprecated_at is null
-     and m.retires_at is null
-     and m.supports_tools
-     and m.input_price_per_million_cents is not null
-     and m.output_price_per_million_cents is not null
-     and regexp_replace(m.model_id, '[0-9]+([.-][0-9]+)*', '#', 'g')
-       = regexp_replace(p_model_id, '[0-9]+([.-][0-9]+)*', '#', 'g')
-   order by coalesce((regexp_match(m.model_id, '([0-9]{1,6})'))[1]::int, 0) desc,
-            coalesce((regexp_match(m.model_id, '[0-9]{1,6}[.-]([0-9]{1,6})'))[1]::int, 0) desc,
-            m.model_id desc
-   limit 1
-$$;
-
-revoke execute on function public.fn_sucessor_no_catalogo(text, text) from public, anon, authenticated;
-grant  execute on function public.fn_sucessor_no_catalogo(text, text) to service_role;
-
--- Para cada provedor cujo padrão foi aposentado ou tem data de saída: o padrão
--- passa ao sucessor da família. Devolve uma linha por troca feita. Sem sucessor,
--- nada muda (e nada é devolvido): um padrão velho ainda é melhor que nenhum.
-create or replace function public.fn_reparar_padrao_do_catalogo()
-returns table (provider text, previous_model text, new_model text)
-language plpgsql
-set search_path = public, pg_temp
-as $$
-#variable_conflict use_column
-declare
-  r record;
-  v_sucessor text;
-begin
-  for r in
-    select m.provider as provedor, m.model_id as modelo
-      from public.ai_models m
-     where m.is_default_for_provider
-       and (m.deprecated_at is not null or m.retires_at is not null)
-     order by m.provider
-  loop
-    v_sucessor := public.fn_sucessor_no_catalogo(r.provedor, r.modelo);
-    if v_sucessor is null then
-      continue;
-    end if;
-    -- O índice `ai_models_one_default_per_provider` é UNIQUE parcial e imediato:
-    -- limpar o anterior vem ANTES de marcar o novo.
-    update public.ai_models m set is_default_for_provider = false
-     where m.provider = r.provedor and m.is_default_for_provider;
-    update public.ai_models m set is_default_for_provider = true
-     where m.provider = r.provedor and m.model_id = v_sucessor;
-    provider := r.provedor;
-    previous_model := r.modelo;
-    new_model := v_sucessor;
-    return next;
-  end loop;
-end
-$$;
-
-revoke execute on function public.fn_reparar_padrao_do_catalogo() from public, anon, authenticated;
-grant  execute on function public.fn_reparar_padrao_do_catalogo() to service_role;
 
 -- O padrão do Google. As migrations 0104 e o baseline marcam `gemini-3.5-flash`;
 -- esta passa o padrão ao 3.6 Flash enquanto ele estiver vivo e, quando não
