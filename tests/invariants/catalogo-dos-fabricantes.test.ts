@@ -58,7 +58,7 @@ describe("catálogo dos fabricantes (0574)", () => {
         group by provider, source order by 1;`,
     );
     expect(linhas(out)).toEqual([
-      "anthropic=openrouter-anthropic",
+      "anthropic=openrouter-anthropic-v2",
       "deepseek=openrouter-deepseek",
       "google=openrouter-google",
       "openai=openrouter-openai",

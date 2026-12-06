@@ -506,3 +506,91 @@ describe("o que a derivação nunca aceita, em qualquer fabricante", () => {
     expect(linhas).not.toContain("gpt-6.1-sol");
   });
 });
+
+describe("casos que a foto de hoje não tem, mas a regra precisa recusar", () => {
+  const modelo = (id: string, extra: Partial<ModeloDaOpenRouter> = {}): ModeloDaOpenRouter => ({
+    id,
+    name: id,
+    context_length: 400_000,
+    architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+    pricing: { prompt: "0.000002", completion: "0.000008", input_cache_read: "0.0000001" },
+    supported_parameters: ["tools"],
+    ...extra,
+  });
+  const endpoint = (
+    provider_name: string,
+    extra: Partial<EndpointDaOpenRouter> = {},
+  ): EndpointDaOpenRouter => ({
+    provider_name,
+    service_tier: null,
+    pricing: { prompt: "0.000005", completion: "0.00003" },
+    context_length: 400_000,
+    supported_parameters: ["tools"],
+    ...extra,
+  });
+
+  it.each([
+    [REGRA_DA_OPENAI, "openai/gpt-7-preview"],
+    [REGRA_DA_OPENAI, "openai/gpt-7-latest"],
+    [REGRA_DA_OPENAI, "openai/gpt-7.1-beta"],
+    [REGRA_DO_GOOGLE, "google/gemini-5-exp"],
+    [REGRA_DO_GOOGLE, "google/gemini-5-preview"],
+    [REGRA_DO_GOOGLE, "google/gemini-5-live"],
+  ])("%#: versão de teste ou apelido móvel não entra sozinho (%s → %s)", (regra, id) => {
+    expect(candidatosDoFabricante(regra, [modelo(id)], new Set())).toEqual([]);
+  });
+
+  it("…mas o nome estável da mesma geração entra", () => {
+    expect(
+      candidatosDoFabricante(REGRA_DA_OPENAI, [modelo("openai/gpt-7-sol")], new Set()),
+    ).toHaveLength(1);
+    expect(
+      candidatosDoFabricante(REGRA_DO_GOOGLE, [modelo("google/gemini-5-flash")], new Set()),
+    ).toHaveLength(1);
+    expect(
+      candidatosDoFabricante(REGRA_DO_GOOGLE, [modelo("google/gemini-5.1-flash-lite")], new Set()),
+    ).toHaveLength(1);
+  });
+
+  it("DeepSeek: de duas fotos do Pro, vale a que o apelido aponta — não a de sufixo maior", () => {
+    // O sufixo é mês e dia, sem ano: `-0115` (janeiro) é MAIS NOVA que `-1120`.
+    const lista = [
+      modelo("deepseek/deepseek-v4-pro-1120"),
+      modelo("deepseek/deepseek-v4-pro-0115"),
+      modelo("~deepseek/deepseek-pro-latest", {
+        alias_target: { slug: "deepseek/deepseek-v4-pro-0115" },
+      }),
+    ];
+    const candidatos = candidatosDoFabricante(
+      REGRA_DA_DEEPSEEK,
+      lista,
+      new Set(["deepseek-v4-pro"]),
+    );
+    expect(candidatos.map((c) => c.idDaOpenRouter)).toEqual(["deepseek/deepseek-v4-pro-0115"]);
+  });
+
+  it("DeepSeek: sem o apelido do Pro, nenhuma foto é escolhida no chute", () => {
+    const lista = [
+      modelo("deepseek/deepseek-v4-pro-1120"),
+      modelo("deepseek/deepseek-v4-pro-0115"),
+    ];
+    expect(candidatosDoFabricante(REGRA_DA_DEEPSEEK, lista, new Set(["deepseek-v4-pro"]))).toEqual(
+      [],
+    );
+  });
+
+  it("preço de cache que o fabricante não declara fica nulo — não herda o do hospedeiro mais barato", () => {
+    const lista = [modelo("openai/gpt-7-sol")];
+    const candidatos = candidatosDoFabricante(REGRA_DA_OPENAI, lista, new Set());
+    const { linhas } = derivarDoFabricante(
+      REGRA_DA_OPENAI,
+      candidatos,
+      new Map([["openai/gpt-7-sol", [endpoint("OpenAI")]]]),
+    );
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]).toMatchObject({
+      input_price_per_million_cents: 500,
+      cache_read_price_per_million_cents: null,
+    });
+  });
+});

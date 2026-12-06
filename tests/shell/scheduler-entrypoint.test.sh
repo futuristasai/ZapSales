@@ -124,15 +124,29 @@ PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
 PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
 check "com a marca, as batidas seguintes não chamam mais nada" \
   test "$(wc -l < "$TMP/chamadas" | tr -d ' ')" -eq 1
-# App ainda fora do ar: o curl falha, a marca não nasce, e o minuto seguinte tenta de novo.
-rm -f "$MARCA" "$TMP/chamadas"
+# Rodada que falha (app subindo, origem fora, licença bloqueada — o curl -f sai
+# diferente de zero): a marca não nasce e o minuto seguinte tenta de novo…
+rm -f "$MARCA" "$MARCA.tentativas" "$TMP/chamadas"
 printf '#!/bin/sh
 echo x >> "%s"
-exit 7
+exit 22
 ' "$TMP/chamadas" > "$TMP/bin/curl"
 PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
 PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
-check "sem resposta do app, não marca e tenta de novo"   test ! -e "$MARCA" -a "$(wc -l < "$TMP/chamadas" | tr -d ' ')" -eq 2
+check "rodada que falha não marca, e a batida seguinte tenta de novo" \
+  test ! -e "$MARCA" -a "$(wc -l < "$TMP/chamadas" | tr -d ' ')" -eq 2
+check "a linha usa curl -f: erro HTTP conta como falha" \
+  grep -q 'curl -fsS' <<<"$PRIMEIRA"
+# …mas não para sempre: na quinta tentativa desiste, e a rodada diária cobre.
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+check "na quarta falha ainda não desistiu" test ! -e "$MARCA"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+check "na quinta falha desiste e deixa a marca" test -e "$MARCA"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+PATH="$TMP/bin:$PATH" sh -c "$COMANDO_1"
+check "depois de desistir não chama mais (5 chamadas no total)" \
+  test "$(wc -l < "$TMP/chamadas" | tr -d ' ')" -eq 5
 
 echo "scheduler: sem INTERNAL_SECRET, recusa em vez de subir mudo"
 RC="$(rodar '')"

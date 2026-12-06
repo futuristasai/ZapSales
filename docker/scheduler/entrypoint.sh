@@ -162,17 +162,22 @@ done
 # 16 horas vendo no seletor de modelos uma lista que a rodada diária já sabe
 # corrigir. É a primeira tela que o dono abre depois de colar a chave.
 #
-# Como: uma linha a mais no crontab, que roda a cada minuto ATÉ o app responder
-# uma vez e depois não faz mais nada (a marca fica em /tmp, que nasce vazio a
-# cada contêiner novo — e contêiner novo é exatamente instalação ou atualização).
-# Qualquer resposta HTTP encerra, inclusive erro: a intenção é adiantar a rodada,
-# não insistir contra uma origem fora do ar; a diária cobre o resto. Fica no
-# crontab, e não num processo solto em segundo plano, porque o crond só recolhe
-# os filhos que ele mesmo criou.
+# Como: uma linha a mais no crontab, que roda a cada minuto ATÉ a rodada dar
+# certo e depois não faz mais nada (a marca fica em /tmp, que nasce vazio a cada
+# contêiner novo — e contêiner novo é exatamente instalação ou atualização).
+#
+# São no máximo CINCO tentativas. Erro passageiro (o app ainda subindo, a origem
+# engasgando) merece tentar de novo; insistir a cada minuto contra uma origem
+# fora do ar ou uma licença bloqueada, não — a diária cobre o resto. O crond do
+# busybox não dispara a mesma linha enquanto a batida anterior ainda roda, então
+# as tentativas não se empilham.
+#
+# Fica no crontab, e não num processo solto em segundo plano, porque o crond só
+# recolhe os filhos que ele mesmo criou.
 # CATALOGO_MARCA_PATH é ponto de injeção do teste, como CRONTAB_PATH: o compose
 # não o repassa, e não é configuração.
 MARCA_DO_CATALOGO="${CATALOGO_MARCA_PATH:-/tmp/zapsales-catalogo-sincronizado}"
-printf '* * * * * [ -e %s ] || { curl -sS -o /dev/null -m180 -H '"'"'Authorization: Bearer %s'"'"' "%s/api/v1/cron/sync-model-catalog" >/dev/null 2>&1 && : > %s; }\n' \
-  "$MARCA_DO_CATALOGO" "$SEGREDO_SEGURO" "$APP_ORIGIN" "$MARCA_DO_CATALOGO" >> "$DESTINO"
+printf '* * * * * [ -e %s ] || { echo x >> %s.tentativas; if curl -fsS -o /dev/null -m180 -H '"'"'Authorization: Bearer %s'"'"' "%s/api/v1/cron/sync-model-catalog" >/dev/null 2>&1 || [ "$(wc -l < %s.tentativas)" -ge 5 ]; then : > %s; fi; }\n' \
+  "$MARCA_DO_CATALOGO" "$MARCA_DO_CATALOGO" "$SEGREDO_SEGURO" "$APP_ORIGIN" "$MARCA_DO_CATALOGO" "$MARCA_DO_CATALOGO" >> "$DESTINO"
 
 exec crond -f -l 2

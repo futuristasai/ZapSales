@@ -60,6 +60,8 @@ export interface ModeloExistente {
   source?: string;
   /** Desde quando a origem não traz esta linha; `null` enquanto ela vem. */
   missing_since?: string | null;
+  /** A data de saída que a origem informou numa rodada anterior, gravada na linha. */
+  retires_at?: string | null;
   display_name?: string;
   description?: string | null;
 }
@@ -69,6 +71,8 @@ export type LinhaDaOrigem = LinhaDeCatalogo & { entraSozinho?: boolean };
 
 /** A origem das linhas semeadas por migration — a única que uma fonte pode adotar. */
 export const FONTE_DA_CURADORIA = "manual";
+
+const UM_DIA_MS = 24 * 60 * 60 * 1000;
 
 export interface OpcoesDoPlano {
   /** O relógio da rodada — injetado para a carência ser testável. */
@@ -157,10 +161,16 @@ export function planejarSincronizacao(
     throw new CatalogoSuspeitoError(daOrigem.length, ativosConhecidos);
   }
 
-  // Data de aposentadoria vencida: o fabricante disse o dia. A linha deixa de
-  // contar como presente, mesmo que a origem ainda a liste.
-  const vencida = (l: LinhaDaOrigem) =>
-    l.retires_at !== null && new Date(l.retires_at).getTime() <= agora.getTime();
+  // Data de saída vencida: o fabricante disse o dia. A linha deixa de contar
+  // como presente, mesmo que a origem ainda a liste. O corte é o FIM do dia
+  // anunciado (a origem define a data como "depois da qual o modelo pode sair"):
+  // aposentar no começo dele tiraria do seletor um modelo que ainda atende.
+  const passou = (data: string | null | undefined) => {
+    if (!data) return false;
+    const t = new Date(data).getTime();
+    return !Number.isNaN(t) && t + UM_DIA_MS <= agora.getTime();
+  };
+  const vencida = (l: LinhaDaOrigem) => passou(l.retires_at);
   const vivas = daOrigem.filter((l) => !vencida(l));
   const idsVivos = new Set(vivas.map((l) => l.model_id));
   const idsVencidos = new Set(daOrigem.filter(vencida).map((l) => l.model_id));
@@ -195,7 +205,10 @@ export function planejarSincronizacao(
   const emCarencia: string[] = [];
   for (const m of proprias) {
     if (m.deprecated_at !== null || idsVivos.has(m.model_id)) continue;
-    if (idsVencidos.has(m.model_id) || carenciaMs <= 0) {
+    // A data gravada na própria linha vale mesmo depois de a origem parar de
+    // listar o modelo — que é o desfecho comum de uma data de saída. Sem isto
+    // ele entraria na carência e ficaria mais uma semana no seletor, já desligado.
+    if (idsVencidos.has(m.model_id) || passou(m.retires_at) || carenciaMs <= 0) {
       paraDepreciar.push(m.model_id);
       continue;
     }

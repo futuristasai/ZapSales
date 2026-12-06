@@ -121,9 +121,12 @@ const OPENAI_AMPLO = /^(?:gpt-\d|o\d)[a-z0-9.-]*$/;
 const OPENAI_ESTAVEL = /^gpt-(\d+)(?:\.\d+)?(?:-([a-z]+))?$/;
 /**
  * Palavras que fazem de um `gpt-N-<palavra>` outra coisa que não um atendente:
- * modo caro e lento (`pro`), programação, imagem, voz, busca, uso restrito.
+ * modo caro e lento (`pro`), programação, imagem, voz, busca, uso restrito — e
+ * versão de teste ou apelido móvel, que mudam por baixo de quem os escolheu.
  */
+const NAO_E_VERSAO_ESTAVEL = ["preview", "beta", "alpha", "exp", "experimental", "latest", "test"];
 const OPENAI_NAO_E_ATENDENTE = new Set([
+  ...NAO_E_VERSAO_ESTAVEL,
   "pro",
   "codex",
   "chat",
@@ -162,7 +165,16 @@ export const FONTE_GOOGLE_VIA_OPENROUTER = "openrouter-google";
 
 const GOOGLE_AMPLO = /^gemini-\d[a-z0-9.-]*$/;
 /** `gemini-4-neon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite`: versão, UMA palavra e `-lite` opcional. */
-const GOOGLE_ESTAVEL = /^gemini-(\d+)(?:\.(\d+))?-[a-z]+(?:-lite)?$/;
+const GOOGLE_ESTAVEL = /^gemini-(\d+)(?:\.(\d+))?-([a-z]+)(?:-lite)?$/;
+/** Palavras que fazem de um `gemini-N-<palavra>` outra coisa que não um atendente estável. */
+const GOOGLE_NAO_E_ATENDENTE = new Set([
+  ...NAO_E_VERSAO_ESTAVEL,
+  "image",
+  "live",
+  "tts",
+  "audio",
+  "embedding",
+]);
 const GOOGLE_GERACAO_MINIMA = 3;
 /**
  * Ids que o Google ainda atende, mas entregando OUTRO modelo no lugar
@@ -188,7 +200,10 @@ export const REGRA_DO_GOOGLE: RegraDoFabricante = {
     if (!GOOGLE_AMPLO.test(id)) return null;
     const m = GOOGLE_ESTAVEL.exec(id);
     const entraSozinho =
-      m !== null && Number(m[1]) >= GOOGLE_GERACAO_MINIMA && !GOOGLE_REDIRECIONADOS.has(id);
+      m !== null &&
+      Number(m[1]) >= GOOGLE_GERACAO_MINIMA &&
+      !GOOGLE_NAO_E_ATENDENTE.has(m[3]!) &&
+      !GOOGLE_REDIRECIONADOS.has(id);
     return { id, entraSozinho };
   },
   /**
@@ -219,6 +234,8 @@ export const FONTE_DEEPSEEK_VIA_OPENROUTER = "openrouter-deepseek";
 
 /** O apelido da lista pública que aponta para o modelo atrás de `deepseek-flash`. */
 const APELIDO_DO_FLASH = "~deepseek/deepseek-flash-latest";
+/** E o que aponta para a foto corrente do Pro. */
+const APELIDO_DO_PRO = "~deepseek/deepseek-pro-latest";
 
 /**
  * A DeepSeek não tem regra de nome que dê para derivar: a API dela aceita
@@ -229,7 +246,10 @@ const APELIDO_DO_FLASH = "~deepseek/deepseek-flash-latest";
  * Então nenhum id da DeepSeek ENTRA SOZINHO — os dois nascem da migration, e
  * este módulo só mantém preço, capacidades e aposentadoria deles em dia:
  *  - `deepseek-flash` é a foto para a qual o apelido `…-flash-latest` aponta;
- *  - `deepseek-v<N>-pro` é a foto `deepseek-v<N>-pro-<data>`.
+ *  - `deepseek-v<N>-pro` é a foto `deepseek-v<N>-pro-<mês e dia>` para a qual o
+ *    apelido `…-pro-latest` aponta. Sem o apelido não há como saber qual de
+ *    duas fotos é a corrente: o sufixo não tem ano, e `-0115` (janeiro) é mais
+ *    nova que `-1120` (novembro do ano anterior).
  *
  * Um nome de modelo realmente novo da DeepSeek não aparece aqui: ela não
  * publica lista sem chave. É o único fabricante com essa lacuna.
@@ -240,7 +260,10 @@ export const REGRA_DA_DEEPSEEK: RegraDoFabricante = {
   prefixo: "deepseek/",
   servidoPor: "DeepSeek",
   converter: (modelos) => {
-    const alvoDoFlash = modelos.find((m) => m.id === APELIDO_DO_FLASH)?.alias_target?.slug ?? null;
+    const alvoDe = (apelido: string) =>
+      modelos.find((m) => m.id === apelido)?.alias_target?.slug ?? null;
+    const alvoDoFlash = alvoDe(APELIDO_DO_FLASH);
+    const alvoDoPro = alvoDe(APELIDO_DO_PRO);
     return (id) => {
       if (
         alvoDoFlash !== null &&
@@ -250,7 +273,9 @@ export const REGRA_DA_DEEPSEEK: RegraDoFabricante = {
         return { id: "deepseek-flash", entraSozinho: false };
       }
       const pro = /^deepseek-v(\d+)-pro-\d{4}$/.exec(id);
-      if (pro) return { id: `deepseek-v${pro[1]}-pro`, entraSozinho: false };
+      if (pro && alvoDoPro === `deepseek/${id}`) {
+        return { id: `deepseek-v${pro[1]}-pro`, entraSozinho: false };
+      }
       return null;
     };
   },
@@ -300,8 +325,7 @@ export function candidatosDoFabricante(
 
     candidatos.push({ idDaOpenRouter, id: conversao.id, entraSozinho, modelo });
   }
-  // Ordem estável: duas fotos do mesmo modelo (`…-pro-0813`, `…-pro-1120`)
-  // viram o mesmo id, e a de data maior tem de vencer por construção.
+  // Ordem estável, para a rodada de hoje e a de amanhã derivarem o mesmo.
   return candidatos.sort((a, b) => a.idDaOpenRouter.localeCompare(b.idDaOpenRouter));
 }
 
@@ -383,9 +407,11 @@ export function derivarDoFabricante(
       supports_tools: true,
       supports_vision: regra.enxergaImagem === false ? false : base.supports_vision,
       source: regra.fonte,
-      cache_read_price_per_million_cents:
-        precoParaCentavosPorMilhao(endpoint.pricing?.input_cache_read) ??
-        base.cache_read_price_per_million_cents,
+      // Sem reserva na lista geral: o preço de lá é o do hospedeiro mais barato.
+      // Nulo cai na regra conservadora de `pricing.ts`.
+      cache_read_price_per_million_cents: precoParaCentavosPorMilhao(
+        endpoint.pricing?.input_cache_read,
+      ),
       metadata: {
         capabilities: regra.ajustar ? regra.ajustar(particularidades, c.id) : particularidades,
       },

@@ -14,7 +14,7 @@ linhas, e cada conjunto tem o seu dono na coluna `source`:
 | `provider` | `source` | O que entra |
 |---|---|---|
 | `openrouter` | `openrouter` | Tudo que a OpenRouter lista. |
-| `anthropic` | `openrouter-anthropic` | O que a Anthropic atende com a chave dela. |
+| `anthropic` | `openrouter-anthropic-v2` | O que a Anthropic atende com a chave dela. |
 | `openai` | `openrouter-openai` | O que a OpenAI atende com a chave dela. |
 | `google` | `openrouter-google` | O que o Google AI Studio atende com a chave dele. |
 | `deepseek` | `openrouter-deepseek` | Os dois modelos que a DeepSeek atende. |
@@ -44,10 +44,14 @@ dela continuam sendo as das migrations.
   saída ficam em dia, mas o id não nasce sozinho.
 - **Nome e descrição** que já existiam são preservados — a origem escreve em
   inglês, e a tela é em português.
-- **Sair** tem duas portas. Data de saída anunciada (`retires_at`) vencida
-  aposenta no dia. Sumir da origem sem aviso marca `missing_since` e espera
-  **7 dias** antes de aposentar. Conferência que não respondeu não é ausência:
+- **Sair** tem duas portas. Data de saída anunciada (`retires_at`): o modelo é
+  aposentado na primeira rodada depois que o dia anunciado termina, mesmo que a
+  origem já tenha parado de listá-lo. Sumir da origem sem aviso marca
+  `missing_since` e espera **7 dias** antes de aposentar. Conferência que não respondeu não é ausência:
   a linha fica como está.
+- **A atualização do sistema não desfaz a aposentadoria**: o `baseline.sql`
+  reaplica blocos antigos que reativam algumas linhas, e o bloco da 0574, no fim
+  do arquivo, volta a aposentar o que já tinha vencido.
 - **Aposentar não apaga**: grava `deprecated_at`. O modelo sai do seletor e a
   publicação de uma versão nova com ele é recusada; agente já publicado
   continua como está, e o custo das chamadas dele continua sendo contado.

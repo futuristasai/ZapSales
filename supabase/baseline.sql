@@ -47619,7 +47619,7 @@ comment on column public.ai_models.missing_since is
 comment on column public.ai_models.cache_read_price_per_million_cents is
   'Migration 0574: preço, em centavos por milhão, do token de entrada lido do cache. Nulo = a origem não informa (o custo cai na regra conservadora de pricing.ts).';
 comment on column public.ai_models.source is
-  'Migration 0127, revista na 0574: ''manual'' (semeada por migration) ou o nome do sincronizador (''openrouter'', ''openrouter-openai'', ''openrouter-google'', ''openrouter-anthropic'', ''openrouter-deepseek''). As fontes dos fabricantes adotam as linhas ''manual'' do seu provedor; nenhuma fonte toca em linha de outra origem.';
+  'Migration 0127, revista na 0574: ''manual'' (semeada por migration) ou o nome do sincronizador (''openrouter'', ''openrouter-openai'', ''openrouter-google'', ''openrouter-anthropic-v2'', ''openrouter-deepseek''). As fontes dos fabricantes adotam as linhas ''manual'' do seu provedor; nenhuma fonte toca em linha de outra origem.';
 
 -- ---------------------------------------------------------------------------
 -- 5. o padrão segue a família
@@ -50602,11 +50602,25 @@ update public.ai_models set source = 'openrouter-openai'
  where provider = 'openai' and source = 'manual' and not supports_embedding;
 update public.ai_models set source = 'openrouter-google'
  where provider = 'google' and source = 'manual' and not supports_embedding;
-update public.ai_models set source = 'openrouter-anthropic'
- where provider = 'anthropic' and source = 'manual' and not supports_embedding;
+-- A Anthropic muda de nome de fonte (`-v2`), e as linhas que a fonte antiga já
+-- mantinha vêm junto: assim o código da versão anterior, se voltar, não acha
+-- linha nenhuma que reconheça como sua (ver `lib/ai/catalogo/anthropic.ts`).
+update public.ai_models set source = 'openrouter-anthropic-v2'
+ where provider = 'anthropic' and source in ('manual', 'openrouter-anthropic') and not supports_embedding;
 update public.ai_models set source = 'openrouter-deepseek'
  where provider = 'deepseek' and source = 'manual' and not supports_embedding;
 
+
+-- A atualização reaplica os blocos antigos deste arquivo, e alguns deles devolvem
+-- `deprecated_at = null` a linhas que a sincronização já tinha aposentado. O que
+-- já tinha vencido — pela data de saída ou pela carência de sete dias — volta a
+-- sair aqui, sem esperar a próxima rodada (e antes de o padrão ser conferido).
+update public.ai_models
+   set deprecated_at = now()
+ where deprecated_at is null
+   and provider in ('openai', 'google', 'anthropic', 'deepseek')
+   and source like 'openrouter-%'
+   and (retires_at <= now() - interval '1 day' or missing_since <= now() - interval '7 days');
 
 -- O padrão do Google. As migrations 0104 e o baseline marcam `gemini-3.5-flash`;
 -- esta passa o padrão ao 3.6 Flash enquanto ele estiver vivo e, quando não

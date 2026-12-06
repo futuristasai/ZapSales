@@ -214,7 +214,7 @@ describe("os modelos novos chegam ao seletor de cada fabricante", () => {
 
     expect(achar("anthropic", "claude-opus-5-5")).toMatchObject({
       display_name: "Claude Opus 5.5",
-      source: "openrouter-anthropic",
+      source: "openrouter-anthropic-v2",
       input_price_per_million_cents: 400,
       output_price_per_million_cents: 2000,
       supports_tools: true,
@@ -278,7 +278,7 @@ describe("os modelos novos chegam ao seletor de cada fabricante", () => {
 
     expect(r.fontes.map((f) => f.fonte)).toEqual([
       "openrouter",
-      "openrouter-anthropic",
+      "openrouter-anthropic-v2",
       "openrouter-openai",
       "openrouter-google",
       "openrouter-deepseek",
@@ -300,7 +300,7 @@ describe("a curadoria passa a ser mantida", () => {
       tabela.filter((l) => l.provider === "anthropic" && l.model_id === "claude-opus-5"),
     ).toHaveLength(1);
     expect(achar("anthropic", "claude-opus-5")).toMatchObject({
-      source: "openrouter-anthropic",
+      source: "openrouter-anthropic-v2",
       input_price_per_million_cents: 500,
       output_price_per_million_cents: 2500,
       display_name: CURADA.display_name,
@@ -308,7 +308,7 @@ describe("a curadoria passa a ser mantida", () => {
       // O que a sincronização não informa, fica como estava.
       is_default_for_provider: false,
     });
-    expect(r.fontes.find((f) => f.fonte === "openrouter-anthropic")?.adotados).toBe(1);
+    expect(r.fontes.find((f) => f.fonte === "openrouter-anthropic-v2")?.adotados).toBe(1);
   });
 
   it("linha curada que a origem não conhece não é tocada (o modelo de embedding)", async () => {
@@ -331,7 +331,7 @@ describe("a curadoria passa a ser mantida", () => {
     const r = await sincronizarCatalogo(admin, async () => ORIGEM, conferencia(), HOJE);
 
     expect(achar("anthropic", "claude-opus-5-5")).toEqual(deOutroDono);
-    expect(r.fontes.find((f) => f.fonte === "openrouter-anthropic")?.preservados).toBe(1);
+    expect(r.fontes.find((f) => f.fonte === "openrouter-anthropic-v2")?.preservados).toBe(1);
   });
 });
 
@@ -347,7 +347,7 @@ describe("sair da origem", () => {
       deprecated_at: null,
       missing_since: emDias(1).toISOString(),
     });
-    expect(r.fontes.find((f) => f.fonte === "openrouter-anthropic")).toMatchObject({
+    expect(r.fontes.find((f) => f.fonte === "openrouter-anthropic-v2")).toMatchObject({
       ausentes: 1,
       depreciados: 0,
     });
@@ -412,6 +412,39 @@ describe("sair da origem", () => {
     expect(achar("openai", "gpt-5.6-sol")?.deprecated_at).toBe(emDias(6).toISOString());
   });
 
+  it("no dia da data o modelo ainda está no seletor; no dia seguinte, não", async () => {
+    const { admin, achar } = adminEmMemoria([]);
+    await sincronizarCatalogo(admin, async () => ORIGEM, conferencia(), HOJE);
+    const comData = ORIGEM.map((m) =>
+      m.id === "openai/gpt-5.6-sol" ? { ...m, expiration_date: "2026-12-11" } : m,
+    );
+
+    await sincronizarCatalogo(admin, async () => comData, conferencia(), emDias(5)); // 11/12, 04:15 UTC
+    expect(achar("openai", "gpt-5.6-sol")?.deprecated_at).toBeNull();
+    await sincronizarCatalogo(admin, async () => comData, conferencia(), emDias(6)); // 12/12
+    expect(achar("openai", "gpt-5.6-sol")?.deprecated_at).not.toBeNull();
+  });
+
+  it("a origem tira o modelo da lista no dia da saída: a data gravada aposenta sem carência", async () => {
+    const { admin, achar } = adminEmMemoria([]);
+    await sincronizarCatalogo(admin, async () => ORIGEM, conferencia(), HOJE);
+    const comData = ORIGEM.map((m) =>
+      m.id === "openai/gpt-5.6-sol" ? { ...m, expiration_date: "2026-12-11" } : m,
+    );
+    await sincronizarCatalogo(admin, async () => comData, conferencia(), emDias(1));
+    const semEle = ORIGEM.filter((m) => m.id !== "openai/gpt-5.6-sol");
+
+    // Sumiu antes da data: carência normal, segue no seletor.
+    await sincronizarCatalogo(admin, async () => semEle, conferencia(), emDias(3));
+    expect(achar("openai", "gpt-5.6-sol")).toMatchObject({
+      deprecated_at: null,
+      retires_at: "2026-12-11T00:00:00.000Z",
+    });
+    // Passou o dia anunciado: sai, mesmo com só três dias de ausência.
+    await sincronizarCatalogo(admin, async () => semEle, conferencia(), emDias(6));
+    expect(achar("openai", "gpt-5.6-sol")?.deprecated_at).toBe(emDias(6).toISOString());
+  });
+
   it("modelo com data de saída não entra como novidade", async () => {
     const { admin, achar } = adminEmMemoria([]);
     const comData = ORIGEM.map((m) =>
@@ -438,7 +471,7 @@ describe("silêncio da origem", () => {
     );
 
     expect(achar("anthropic", "claude-fable-5-1")).toEqual(antes);
-    expect(r.fontes.find((f) => f.fonte === "openrouter-anthropic")?.semConfirmacao).toBe(1);
+    expect(r.fontes.find((f) => f.fonte === "openrouter-anthropic-v2")?.semConfirmacao).toBe(1);
   });
 
   it("mais da metade das conferências muda: a rodada do fabricante é recusada, e as outras seguem", async () => {
@@ -453,7 +486,7 @@ describe("silêncio da origem", () => {
       emDias(30),
     );
 
-    expect(r.fontes.find((f) => f.fonte === "openrouter-anthropic")).toMatchObject({
+    expect(r.fontes.find((f) => f.fonte === "openrouter-anthropic-v2")).toMatchObject({
       recusado: true,
       gravados: 0,
     });

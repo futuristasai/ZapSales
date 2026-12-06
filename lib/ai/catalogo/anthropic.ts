@@ -40,8 +40,18 @@
  */
 import type { Conversao } from "./fabricantes";
 
-/** A origem gravada em `ai_models.source` — distinta da curadoria (`manual`). */
-export const FONTE_ANTHROPIC_VIA_OPENROUTER = "openrouter-anthropic";
+/**
+ * A origem gravada em `ai_models.source` — distinta da curadoria (`manual`).
+ *
+ * `-v2` de propósito. Até a versão 1.6.3 a fonte se chamava
+ * `openrouter-anthropic`, cuidava só da geração 5 e aposentava NA HORA o que
+ * sumia da origem. A 0574 entrega a ela também as linhas da geração 4.5+; se o
+ * nome fosse o mesmo, uma volta de versão (`kit/implantar.sh` volta a imagem,
+ * nunca o banco) poria o código antigo diante de linhas que ele não deriva — e
+ * ele as aposentaria na rodada seguinte. Com o nome novo o código antigo não
+ * reconhece linha nenhuma como sua e fica inerte.
+ */
+export const FONTE_ANTHROPIC_VIA_OPENROUTER = "openrouter-anthropic-v2";
 
 const FAMILIAS = ["opus", "sonnet", "haiku", "fable"] as const;
 const GERACAO_MINIMA = 5;

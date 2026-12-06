@@ -20,8 +20,8 @@ agente:
 - **O preço fica em dia.** O valor por milhão de tokens passa a ser o que o fabricante cobra hoje
   na tarifa normal, inclusive o desconto do trecho repetido da conversa (cache). Isso corrige o
   gasto contado e o teto de orçamento de quem usa os modelos mais novos.
-- **Modelo aposentado sai do seletor.** Quando o fabricante anuncia a data, o modelo sai nesse
-  dia; quando ele some da lista sem aviso, o ZapSales espera uma semana antes de tirar, para não
+- **Modelo aposentado sai do seletor.** Quando o fabricante anuncia a data, o modelo sai assim
+  que ela passa; quando ele some da lista sem aviso, o ZapSales espera uma semana antes de tirar, para não
   reagir a uma falha passageira. Agente já publicado num modelo que saiu continua como está: o que
   muda é que ele deixa de ser oferecido para novas escolhas.
 - **O padrão acompanha.** Se o modelo padrão de um provedor for aposentado, o padrão passa ao

@@ -39,7 +39,8 @@
  *    fontes dos fabricantes assumem das linhas curadas são os FATOS — preço,
  *    capacidades, data de saída.
  *  - **não troca o modelo de nenhum agente.** Aposentar uma linha a tira do
- *    seletor; quem já a usa segue usando, e é avisado.
+ *    seletor; quem já a usa segue usando. (Avisar o dono desse agente é a
+ *    entrega 4 da issue #385 — hoje não há aviso.)
  *  - **não aceita resposta suspeita.** Origem devolvendo menos da metade do que
  *    já conhecíamos aborta a rodada — ver o piso de sanidade. Catálogo
  *    desatualizado é recuperável; catálogo esvaziado por um soluço de rede
@@ -91,9 +92,10 @@ const TIMEOUT_MS = 20_000;
 const TIMEOUT_DA_CONFERENCIA_MS = 15_000;
 const CONFERENCIAS_EM_PARALELO = 6;
 /**
- * O teto de TODAS as conferências juntas. O agendador corta a requisição em
- * 180 s (`docker/scheduler/entrypoint.sh`); o que não couber em 90 s fica "sem
- * confirmação" e é conferido amanhã, em vez de derrubar a rodada inteira.
+ * O teto de TODAS as conferências da rodada, dos quatro fabricantes juntos. O
+ * agendador corta a requisição em 180 s (`docker/scheduler/entrypoint.sh`); o
+ * que não couber em 90 s fica "sem confirmação" e é conferido amanhã, em vez de
+ * derrubar a rodada inteira. O prazo nasce UMA vez, em `conferenciasComPrazo`.
  */
 const TETO_DAS_CONFERENCIAS_MS = 90_000;
 /**
@@ -359,7 +361,9 @@ async function lerLinhasDoProvedor(admin: Admin, provider: string): Promise<Linh
   for (let de = 0; ; de += PAGINA) {
     const { data, error } = await admin
       .from("ai_models")
-      .select("model_id, source, deprecated_at, missing_since, display_name, description")
+      .select(
+        "model_id, source, deprecated_at, missing_since, retires_at, display_name, description",
+      )
       .eq("provider", provider)
       .order("model_id", { ascending: true })
       .range(de, de + PAGINA - 1);
@@ -412,12 +416,17 @@ async function buscarDaOpenRouter(): Promise<ModeloDaOpenRouter[]> {
  * o que fazer com o não-saber é a sincronização — que não aposenta ninguém por
  * silêncio.
  */
+export function conferenciasComPrazo(tetoMs: number = TETO_DAS_CONFERENCIAS_MS): BuscarEndpoints {
+  const prazo = Date.now() + tetoMs;
+  return (ids) => buscarEndpointsDaOpenRouter(ids, prazo);
+}
+
 async function buscarEndpointsDaOpenRouter(
   ids: readonly string[],
+  prazo: number,
 ): Promise<Map<string, EndpointDaOpenRouter[] | null>> {
   const respostas = new Map<string, EndpointDaOpenRouter[] | null>();
   const fila = [...new Set(ids)];
-  const prazo = Date.now() + TETO_DAS_CONFERENCIAS_MS;
 
   const trabalhador = async (): Promise<void> => {
     for (;;) {
@@ -476,7 +485,7 @@ async function handler(req: NextRequest): Promise<Response> {
     const resultado = await sincronizarCatalogo(
       createAdminClient(),
       buscarDaOpenRouter,
-      buscarEndpointsDaOpenRouter,
+      conferenciasComPrazo(),
     );
     for (const r of resultado.fontes) {
       if (r.recusado) {

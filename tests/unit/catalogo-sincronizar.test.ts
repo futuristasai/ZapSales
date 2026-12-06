@@ -411,6 +411,50 @@ describe("data de saída anunciada", () => {
     expect(p.adotados).toEqual([]);
   });
 
+  it("o corte é o FIM do dia anunciado — no próprio dia o modelo ainda atende", () => {
+    // AGORA é 06/12 às 04:15 UTC. Data de saída 06/12: ainda vivo; 05/12: vencido.
+    const noDia = planejarSincronizacao(
+      [linha("a"), comData("gpt-5", "2026-12-06T00:00:00.000Z")],
+      [propria("a"), propria("gpt-5")],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(noDia.paraDepreciar).toEqual([]);
+    expect(noDia.paraGravar.map((l) => l.model_id)).toEqual(["a", "gpt-5"]);
+
+    const naVespera = planejarSincronizacao(
+      [linha("a"), comData("gpt-5", "2026-12-05T00:00:00.000Z")],
+      [propria("a"), propria("gpt-5")],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(naVespera.paraDepreciar).toEqual(["gpt-5"]);
+  });
+
+  it("a data gravada na linha vale depois que a origem para de listar o modelo", () => {
+    // O desfecho comum de uma data de saída: no dia, o modelo some da lista.
+    // Sem ler a data da própria linha ele entraria na carência de sete dias.
+    const p = planejarSincronizacao(
+      [linha("a")],
+      [propria("a"), propria("gpt-5", { retires_at: "2026-12-01T00:00:00.000Z" })],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraDepreciar).toEqual(["gpt-5"]);
+    expect(p.paraMarcarAusencia).toEqual([]);
+  });
+
+  it("data gravada que ainda não chegou: sumir da origem segue a carência normal", () => {
+    const p = planejarSincronizacao(
+      [linha("a")],
+      [propria("a"), propria("gpt-5", { retires_at: "2026-12-20T00:00:00.000Z" })],
+      new Set(),
+      DO_FABRICANTE,
+    );
+    expect(p.paraDepreciar).toEqual([]);
+    expect(p.paraMarcarAusencia).toEqual(["gpt-5"]);
+  });
+
   it("modelo novo com data vencida não nasce", () => {
     const p = planejarSincronizacao([comData("velho", "2026-01-01T00:00:00.000Z")], [], new Set(), DO_FABRICANTE);
     expect(p.paraGravar).toEqual([]);
