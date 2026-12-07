@@ -68,7 +68,7 @@ function modelo(model_id: string, nome: string, datas: { deprecated_at?: string;
 
 interface Painel {
   padrao: { provider: string; defaultModel: string | null; aviso: string | null };
-  modelos: Array<{ model_id: string }>;
+  modelos: Array<{ model_id: string; retires_at?: string | null }>;
   pontos: Array<{ id: string; avisos: string[]; efetivo: { origem: string } }>;
 }
 
@@ -132,6 +132,14 @@ describe("GET /api/v1/ai/providers — modelo saindo do ar", () => {
   it("modelo aposentado não é oferecido para escolha", async () => {
     const dados = await painel();
     expect(dados.modelos.map((m) => m.model_id)).toEqual(["gpt-6.2", "gpt-5"]);
+  });
+
+  it("a lista de escolha leva a data de saída de cada modelo, para a tela marcar quem vai sair", async () => {
+    const dados = await painel();
+    expect(dados.modelos.map((m) => [m.model_id, m.retires_at])).toEqual([
+      ["gpt-6.2", null],
+      ["gpt-5", "2026-12-11T00:00:00Z"],
+    ]);
   });
 
   it("quem herda o padrão não repete o aviso — ele aparece uma vez, no cartão do padrão", async () => {

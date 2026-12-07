@@ -177,7 +177,7 @@ recusar. Três superfícies avisam, todas pela mesma regra
 |---|---|---|
 | **Central** (`agent_inbox_items`, kind `modelo_saindo_do_ar`) | o modelo já saiu da lista, ou sai em até 30 dias | um aviso por agente publicado (leva ao agente) e um pelo modelo padrão da organização (leva a Provedores de IA) |
 | **Seletor de modelo do agente** | o modelo escolhido tem data de saída — qualquer data — ou já saiu | a data ao lado do nome na lista, e um aviso abaixo do campo. O modelo salvo que saiu aparece travado, com o nome, em vez do campo em branco |
-| **Provedores de IA** | idem | aviso no cartão «Modelo padrão» e no cartão de cada ponto que tem modelo próprio |
+| **Provedores de IA** | idem | aviso no cartão «Modelo padrão» e no cartão de cada ponto que tem modelo próprio; e a data ao lado do nome nas duas listas de escolha (padrão e ponto), para o substituto não ser outro modelo de saída |
 
 Quem abre e fecha o aviso da Central é o cron
 `app/api/v1/cron/modelo-saindo-do-ar`, diário, vinte minutos depois da

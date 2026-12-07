@@ -146,6 +146,10 @@ test.describe("o modelo com data de saída avisa na Central", () => {
 
     // ── O laço de retorno, pela tela: trocar o modelo padrão ───────────────
     await page.getByTestId("padrao-modelo").click();
+    // A lista de escolha marca quem vai sair: sem isso a pessoa troca um modelo
+    // que sai do ar por outro que sai no mesmo dia, e só descobre depois de salvar.
+    await expect(page.getByRole("option").filter({ hasText: NOME_DO_MODELO })).toContainText(/sai do ar em/i);
+    await page.screenshot({ path: "evidence/modelo-saindo/02b-lista-marca-quem-sai.png" });
     await page.getByRole("option").filter({ hasNotText: SUFIXO }).first().click();
     await page.getByTestId("salvar-padrao").click();
     await expect

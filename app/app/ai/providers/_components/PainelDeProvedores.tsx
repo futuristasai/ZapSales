@@ -44,8 +44,11 @@ import {
 } from "@/components/ui/select";
 import { FaixaRecomendada } from "@/components/guia/FaixaRecomendada";
 import { ResumoDaIAFaixa } from "@/components/ia/ResumoDaIA";
+import { useTagDeIdioma } from "@/hooks/i18n/useLocaleDeData";
 import { useT } from "@/hooks/i18n/useT";
+import { dataDaSaidaPelaEtiqueta } from "@/lib/ai/catalogo/saida-do-modelo";
 import { modelosDoPadrao } from "@/lib/ai/pontos/modelos-do-padrao";
+import { preencher } from "@/lib/i18n/aviso-no-idioma";
 import {
   recomendarParaOPadrao,
   resumoDaIA,
@@ -84,6 +87,25 @@ interface Modelo {
   supports_tools: boolean;
   supports_vision: boolean;
   input_price_per_million_cents: number | null;
+  /** Data em que o provedor desliga o modelo, quando ele anunciou uma. */
+  retires_at?: string | null;
+}
+
+/**
+ * A data de saída ao lado do nome, na lista de escolha (#385, entrega 4).
+ *
+ * O aviso do cartão só aparece DEPOIS de salvar, e fala do modelo em uso. Sem
+ * esta marca a pessoa trocava um modelo que sai do ar por outro que sai no
+ * mesmo dia — os dois apareciam iguais na lista. É a mesma frase do campo
+ * Modelo do agente, para as duas telas dizerem a mesma coisa.
+ */
+function useMarcaDeSaida(): (m: Pick<Modelo, "retires_at">) => string {
+  const t = useT();
+  const etiqueta = useTagDeIdioma();
+  return (m) =>
+    m.retires_at
+      ? ` · ${preencher(t("sai do ar em {data}"), { data: dataDaSaidaPelaEtiqueta(m.retires_at, etiqueta) })}`
+      : "";
 }
 
 interface Credencial {
@@ -331,6 +353,7 @@ function CartaoDoPadrao({
   recomendacao: RecomendacaoDoPadrao;
 }) {
   const t = useT();
+  const marcaDeSaida = useMarcaDeSaida();
   const [provider, setProvider] = useState(dados.padrao.provider);
   const [modelId, setModelId] = useState(dados.padrao.defaultModel ?? "");
   const [salvando, setSalvando] = useState(false);
@@ -470,6 +493,7 @@ function CartaoDoPadrao({
                 {modelosDoProvedor.map((m) => (
                   <SelectItem key={m.model_id} value={m.model_id}>
                     {m.display_name}
+                    {marcaDeSaida(m)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -549,6 +573,7 @@ function CartaoDoPonto({
   aoSalvar: () => Promise<void>;
 }) {
   const t = useT();
+  const marcaDeSaida = useMarcaDeSaida();
   const oJevAqui = jevNoPonto(jev, ponto.id);
   const [provider, setProvider] = useState(ponto.efetivo.provider);
   const [modelId, setModelId] = useState(ponto.efetivo.modelId ?? "");
@@ -729,6 +754,7 @@ function CartaoDoPonto({
                     <SelectItem key={m.model_id} value={m.model_id}>
                       {m.display_name}
                       {ponto.exige.tools && !m.supports_tools ? ` — ${t("sem ferramentas")}` : ""}
+                      {marcaDeSaida(m)}
                     </SelectItem>
                   ))}
                 </SelectContent>
