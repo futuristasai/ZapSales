@@ -217,7 +217,9 @@ test("[P1] o dono vê e troca o número e o modelo do agente pelo topo da ficha"
     const dialogo = page.getByRole("dialog", { name: "Trocar o modelo de IA" });
     await expect(dialogo).toBeVisible();
     await dialogo.locator("#troca-model").click();
-    await page.getByRole("option", { name: new RegExp(`^${m2!.display_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).click();
+    // Nome exato, seguido do fim ou do " · default": "Claude Opus 5" não pode casar com "Claude Opus 5.5".
+    const nomeExato = m2!.display_name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await page.getByRole("option", { name: new RegExp(`^${nomeExato}( ·|$)`) }).click();
     await page.screenshot({ path: info.outputPath("03-trocar-modelo.png") });
     await dialogo.getByRole("button", { name: "Trocar agora" }).click();
     await expect(dialogo).toBeHidden({ timeout: 20_000 });

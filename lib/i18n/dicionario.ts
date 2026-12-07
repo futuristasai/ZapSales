@@ -45,6 +45,7 @@ type Traducoes = Record<string, Partial<Record<IdiomaDoDicionario, string>>>;
 
 export const DICIONARIO: Traducoes = {
   // ─── TROCA RÁPIDA DO TOPO DO AGENTE: número e modelo (07/12/2026) ───
+  "Trocou o número ou o modelo de um agente": {"es": "Cambió el número o el modelo de un agente"},
   "Modelo de IA": {"es": "Modelo de IA"},
   "Nenhum modelo no ar": {"es": "Ningún modelo activo"},
   "Trocar agora": {"es": "Cambiar ahora"},

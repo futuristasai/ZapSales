@@ -67,8 +67,10 @@ interface Props {
 
 /** "Loja · 5511…" — e só o telefone quando o apelido É o telefone (canal sem apelido). */
 function nomeDoNumero(c: SelectableChannel): string {
-  if (!c.phone_number || c.display_name.trim() === c.phone_number.trim()) return c.display_name;
-  return `${c.display_name} · ${c.phone_number}`;
+  const apelido = c.display_name.trim();
+  const telefone = (c.phone_number ?? "").trim();
+  if (telefone === "" || apelido === telefone) return c.display_name;
+  return `${c.display_name} · ${telefone}`;
 }
 
 /** As mensagens de recusa do servidor, em palavras de quem usa a tela. */
@@ -158,6 +160,8 @@ export function TrocasDoCabecalho(props: Props) {
   const provedor = (publicada?.provider ?? "") as Provider;
   const meta = useModelMeta(provedor, publicada?.model ?? "");
   const rotuloDoProvedor = PROVEDORES.find((p) => p.id === provedor)?.rotulo ?? provedor;
+  // O nome do catálogo quando ele já chegou; até lá (ou fora do catálogo), o identificador.
+  const nomeDoModelo = meta ? meta.display_name : (publicada?.model ?? "");
   const podeTrocar = !!publicada && !props.readOnly;
 
   return (
@@ -176,7 +180,7 @@ export function TrocasDoCabecalho(props: Props) {
         testId="ficha-modelo"
         Icone={Sparkle}
         rotulo={t("Modelo de IA")}
-        valor={publicada ? (meta?.display_name ?? publicada.model) : t("Nenhum modelo no ar")}
+        valor={publicada ? nomeDoModelo : t("Nenhum modelo no ar")}
         detalhe={publicada ? rotuloDoProvedor : null}
         vazio={!publicada}
         podeTrocar={podeTrocar}

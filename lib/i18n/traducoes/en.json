@@ -11509,5 +11509,6 @@
   "Não deu para trocar:": "Could not change:",
   "Escolha a chave de acesso.": "Choose the access key.",
   "Esta instalação não tem chave dessa empresa. Escolha uma chave cadastrada.": "This installation has no key for that company. Choose a registered key.",
-  "Essa chave ainda não foi validada. Valide em Credenciais ou escolha outra.": "That key has not been validated yet. Validate it in Credentials or choose another."
+  "Essa chave ainda não foi validada. Valide em Credenciais ou escolha outra.": "That key has not been validated yet. Validate it in Credentials or choose another.",
+  "Trocou o número ou o modelo de um agente": "Changed an agent's number or model"
 }
