@@ -8,6 +8,43 @@ Se você roda o ZapSales numa VPS, **leia a seção da versão para a qual está
 
 ## [Não lançado]
 
+## [1.8.0] — 2026-12-07
+
+### Adicionado
+
+- **A lista de modelos da Requesty se atualiza sozinha todo dia** A Requesty era o último provedor com a lista escrita à mão: cinco modelos, os mesmos desde que o
+  provedor entrou no ZapSales. Conferindo contra a lista que a própria Requesty publica, ela oferecia
+  quase 800 modelos; dos cinco que o seletor mostrava, um já não existia lá e outro tinha saído do ar
+  seis dias antes.
+
+  Agora a rodada diária (04:15, e alguns minutos depois de instalar ou atualizar) também percorre a
+  lista da Requesty. Para quem usa esse provedor:
+
+  - **Todos os modelos de conversa aparecem** em **Provedores de IA** e no seletor de modelo do
+    agente, com o preço que a Requesty cobra hoje. O modelo novo entra com o nome que a Requesty usa
+    (por exemplo `bedrock/claude-sonnet-4-5@eu-west-1`), porque é esse nome que diz por onde a
+    chamada passa. Geradores de imagem ficam de fora.
+  - **Os cinco que já existiam** mantêm o nome em português e ganham preço e data de saída em dia.
+  - **Modelo que saiu do ar sai do seletor.** Com data anunciada, sai nesse dia; sumindo da lista sem
+    aviso, o ZapSales espera uma semana. Agente já publicado continua como está.
+  - **A Requesty ganha um modelo padrão**, o GPT-5.6 Luna. Sem isso, a escolha automática do
+    primeiro agente cairia no mais barato de centenas de modelos. Se você já escolheu um modelo em
+    **Qual IA usar**, a sua escolha continua valendo.
+
+  Duas correções que vêm junto e valem para todos os provedores:
+
+  - **O gasto contado usa o preço de quem atendeu a chamada.** O mesmo modelo pode custar diferente
+    na OpenRouter e na Requesty (medimos um caso em que o preço era o dobro), e a conta de algumas
+    tarefas auxiliares usava sempre o mais barato dos dois.
+  - **Listas grandes deixam de ser cortadas.** O banco entrega no máximo mil linhas por consulta, sem
+    avisar. Com a lista da Requesty o catálogo passa disso, e as telas e a conta de gasto passaram a
+    ler em partes até o fim.
+
+  Se a Requesty estiver fora do ar na hora da rodada, as listas dos outros provedores são atualizadas
+  normalmente e a dela fica como estava até o dia seguinte.
+
+  Não é preciso fazer nada. A lista é pública e não usa a sua chave nem gasta crédito.
+
 ## [1.7.1] — 2026-12-07
 
 ### Corrigido
@@ -600,7 +637,8 @@ Se você roda o ZapSales numa VPS, **leia a seção da versão para a qual está
 - **A trava de licença passa a valer nas instalações novas.** Se uma compra é reembolsada ou sofre chargeback, o servidor de licenças bloqueia a licença e a instalação **ativada** com ela deixa de operar. Os dados continuam preservados, e login, exportação dos próprios dados e a tela de Licença seguem liberados. Instalação que nunca foi ativada funciona como uso não comercial. Quem quiser que a trava só observe roda `sudo kit/licenca-modo.sh sombra`.
 - **A licença do ZapSales é a PolyForm Noncommercial, com licença comercial para uso em empresa** (antes era MIT). Veja `LICENSING.md`.
 
-[Não lançado]: https://github.com/futuristasai/ZapSales/compare/v1.7.1...HEAD
+[Não lançado]: https://github.com/futuristasai/ZapSales/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/futuristasai/ZapSales/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/futuristasai/ZapSales/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/futuristasai/ZapSales/compare/v1.6.3...v1.7.0
 [1.6.3]: https://github.com/futuristasai/ZapSales/compare/v1.6.2...v1.6.3
