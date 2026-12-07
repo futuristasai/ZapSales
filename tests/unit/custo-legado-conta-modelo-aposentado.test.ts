@@ -23,7 +23,14 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (tabela: string) => {
       if (tabela === "ai_pricing") {
         // Tabela de preços vazia: é o caso em que o catálogo decide.
-        return { select: () => ({ is: async () => ({ data: [], error: null }) }) };
+        // Lida em páginas (`lerEmPaginas`): filtra, ordena e pede a faixa.
+        return {
+          select: () => ({
+            is: () => ({
+              order: () => ({ range: async () => ({ data: [], error: null, count: 0 }) }),
+            }),
+          }),
+        };
       }
       const consulta = {
         in: (_coluna: string, ids: string[]) => {

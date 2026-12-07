@@ -18,6 +18,7 @@
  * `ai_pricing` table used by the EPIC-06 RAG worker.
  */
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
 import { logger } from "@/lib/logger";
 
 interface ModelPricingRow {
@@ -39,14 +40,25 @@ async function loadPricing(): Promise<Map<string, ModelPricingRow>> {
   const now = Date.now();
   if (cache && now - cacheAt < TTL_MS) return cache;
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("ai_models")
-    .select("provider, model_id, input_price_per_million_cents, output_price_per_million_cents");
+  // A tabela INTEIRA, vivos e aposentados — e por isso em páginas. Com a lista
+  // da Requesty ela passou de 1.400 linhas; a leitura direta parava em 1000 e o
+  // modelo que ficava de fora saía com custo desconhecido, fora do teto de
+  // orçamento, sem nenhum erro.
+  const { data, error } = await lerEmPaginas<ModelPricingRow>((de, ate) =>
+    admin
+      .from("ai_models")
+      .select("provider, model_id, input_price_per_million_cents, output_price_per_million_cents", {
+        count: "exact",
+      })
+      .order("provider", { ascending: true })
+      .order("model_id", { ascending: true })
+      .range(de, ate),
+  );
   if (error) {
     return cache ?? new Map();
   }
   const map = new Map<string, ModelPricingRow>();
-  for (const row of (data ?? []) as ModelPricingRow[]) {
+  for (const row of data) {
     map.set(key(row.provider, row.model_id), row);
   }
   cache = map;

@@ -17,10 +17,15 @@ function adminFalso(filas: Record<string, Resposta[]>): SupabaseClient {
   };
   const from = (tabela: string) => {
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "not", "is", "order", "limit"]) b[m] = () => b;
+    for (const m of ["select", "eq", "not", "is", "order", "limit", "range"]) b[m] = () => b;
     b.maybeSingle = () => Promise.resolve(proxima(tabela));
-    b.then = (ok: (v: Resposta) => unknown, ko?: (e: unknown) => unknown) =>
-      Promise.resolve(proxima(tabela)).then(ok, ko);
+    // Leitura em páginas (`lerEmPaginas`): a resposta leva o `count`, que encerra
+    // o laço na primeira ida — sem ele a segunda página comeria a fila.
+    b.then = (ok: (v: Resposta) => unknown, ko?: (e: unknown) => unknown) => {
+      const r = proxima(tabela);
+      const count = Array.isArray(r.data) ? r.data.length : null;
+      return Promise.resolve({ ...r, count }).then(ok, ko);
+    };
     return b;
   };
   return { from } as unknown as SupabaseClient;

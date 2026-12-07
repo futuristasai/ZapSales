@@ -50653,4 +50653,57 @@ begin
 end
 $$;
 
+
+-- ---- catálogo da Requesty mantido pela sincronização diária (migration 0575) ----
+-- As cinco linhas da 0410 (o bloco "Catálogo da Requesty" acima, que a
+-- atualização reaplica) passam à fonte `requesty`, e o provedor ganha um modelo
+-- padrão curado. O porquê inteiro está no cabeçalho da migration. Este bloco vem
+-- DEPOIS do bloco da 0410 de propósito: numa instalação nova é aqui que as cinco
+-- linhas, recém-semeadas como `manual`, recebem o dono certo.
+-- ---------------------------------------------------------------------------
+-- 1. as cinco linhas da 0410 passam à fonte da Requesty
+-- ---------------------------------------------------------------------------
+update public.ai_models
+   set source = 'requesty'
+ where provider = 'requesty'
+   and source = 'manual'
+   and model_id in (
+     'openai/gpt-4o-mini',
+     'openai/gpt-4.1-mini',
+     'google/gemini-2.5-flash',
+     'anthropic/claude-haiku-4-5',
+     'anthropic/claude-sonnet-4-5'
+   );
+
+-- ---------------------------------------------------------------------------
+-- 2. o padrão curado
+-- ---------------------------------------------------------------------------
+-- A linha nasce já da fonte `requesty`: se a Requesty deixar de listar o modelo,
+-- ele é aposentado e o padrão passa ao sucessor. Como `manual` ele nunca sairia.
+-- Preço, contexto e capacidades conferidos na lista em 07/12/2026; a primeira
+-- sincronização os põe em dia.
+insert into public.ai_models
+  (provider, model_id, display_name, description, context_window,
+   input_price_per_million_cents, output_price_per_million_cents,
+   supports_tools, supports_vision, source)
+values
+  ('requesty', 'openai/gpt-5.6-luna', 'GPT-5.6 Luna (Requesty)',
+   'Rápido e barato, para atendimento de volume. Usa as ferramentas do CRM e enxerga imagem.',
+   1050000, 20, 120, true, true, 'requesty')
+on conflict (provider, model_id) do nothing;
+
+-- O índice `ai_models_one_default_per_provider` é UNIQUE parcial: só marca se a
+-- Requesty ainda não tem padrão — o de quem já escolheu um, ou o sucessor para
+-- onde `fn_reparar_padrao_do_catalogo()` já tenha levado este.
+update public.ai_models m
+   set is_default_for_provider = true
+ where m.provider = 'requesty'
+   and m.model_id = 'openai/gpt-5.6-luna'
+   and m.deprecated_at is null
+   and m.retires_at is null
+   and not exists (
+     select 1 from public.ai_models o
+      where o.provider = 'requesty' and o.is_default_for_provider
+   );
+
 notify pgrst, 'reload schema';

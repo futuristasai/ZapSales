@@ -19,6 +19,10 @@
  *    da API do fabricante. É o que faz o seletor de quem usa a chave do próprio
  *    fabricante receber modelo novo, preço em dia e aposentadoria sem release.
  *
+ * E de um SEGUNDO download, a sexta: `requesty`, a lista que a própria Requesty
+ * publica (`lib/ai/catalogo/requesty.ts`). As duas origens são independentes —
+ * a Requesty fora do ar não impede a OpenRouter de sincronizar, nem o contrário.
+ *
  * As fontes dos fabricantes fazem uma SEGUNDA consulta, por modelo
  * (`/models/{id}/endpoints`): a lista geral diz que o modelo existe em algum
  * hospedeiro; só essa diz se o próprio fabricante ainda o serve, a que preço e
@@ -72,6 +76,11 @@ import {
   type ModeloDaOpenRouter,
 } from "@/lib/ai/catalogo/openrouter";
 import {
+  FONTE_REQUESTY,
+  traduzirCatalogoDaRequesty,
+  type ModeloDaRequesty,
+} from "@/lib/ai/catalogo/requesty";
+import {
   CatalogoSuspeitoError,
   FONTE_DA_CURADORIA,
   PISO_DE_SANIDADE,
@@ -82,11 +91,14 @@ import {
 } from "@/lib/ai/catalogo/sincronizar";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
 import { guardaDeLicenca } from "@/lib/licenca/recusa";
 
 export const dynamic = "force-dynamic";
 
 const ENDPOINT_DO_CATALOGO = "https://openrouter.ai/api/v1/models";
+/** A lista pública da Requesty: aberta, sem chave, 1,2 MB em 07/12/2026. */
+const ENDPOINT_DA_REQUESTY = "https://router.requesty.ai/v1/models";
 const TIMEOUT_MS = 20_000;
 /** Cada conferência de `/endpoints` é pequena; quinze segundos já é a origem com problema. */
 const TIMEOUT_DA_CONFERENCIA_MS = 15_000;
@@ -104,8 +116,6 @@ const TETO_DAS_CONFERENCIAS_MS = 90_000;
  * pública; quem tem data de saída anunciada não espera a carência.
  */
 export const CARENCIA_DO_FABRICANTE_MS = 7 * 24 * 60 * 60 * 1000;
-/** O PostgREST corta a resposta em 1000 linhas (`PGRST_DB_MAX_ROWS`). */
-const PAGINA = 1000;
 /** Ids por `in(...)`: a lista vai na URL, e URL tem limite. */
 const LOTE_DE_IDS = 100;
 
@@ -127,6 +137,8 @@ export interface ResultadoDaSincronizacao {
   semConfirmacao?: number;
   /** A rodada desta fonte foi recusada pelo piso de sanidade. */
   recusado?: true;
+  /** A origem desta fonte não respondeu (ou a gravação falhou): nada mudou nela. */
+  falhou?: true;
   motivo?: string;
 }
 
@@ -160,22 +172,54 @@ export async function sincronizarCatalogo(
   buscar: () => Promise<ModeloDaOpenRouter[]>,
   buscarEndpoints: BuscarEndpoints,
   agora: Date = new Date(),
+  /** A lista da Requesty. Ausente, a fonte não roda — é como os testes das outras a isolam. */
+  buscarRequesty?: () => Promise<ModeloDaRequesty[]>,
 ): Promise<ResultadoDoCatalogo> {
-  const modelos = await buscar();
   const fontes: ResultadoDaSincronizacao[] = [];
 
-  fontes.push(
-    await recusandoOSuspeito(FONTE_OPENROUTER, () => sincronizarOpenRouter(admin, modelos, agora)),
-  );
-  for (const regra of FABRICANTES) {
+  // A Requesty vem ANTES e isolada: uma falha dela vira um resultado
+  // (`falhou`), nunca uma exceção — e uma falha da OpenRouter, logo abaixo,
+  // continua derrubando a rodada com o mesmo erro de sempre, mas já sem levar a
+  // Requesty junto.
+  if (buscarRequesty) {
+    fontes.push(await isolandoAFonte(() => sincronizarRequesty(admin, buscarRequesty, agora)));
+  }
+
+  try {
+    const modelos = await buscar();
     fontes.push(
-      await recusandoOSuspeito(regra.fonte, () =>
-        sincronizarFabricante(admin, regra, modelos, buscarEndpoints, agora),
-      ),
+      await recusandoOSuspeito(FONTE_OPENROUTER, () => sincronizarOpenRouter(admin, modelos, agora)),
     );
+    for (const regra of FABRICANTES) {
+      fontes.push(
+        await recusandoOSuspeito(regra.fonte, () =>
+          sincronizarFabricante(admin, regra, modelos, buscarEndpoints, agora),
+        ),
+      );
+    }
+  } catch (err) {
+    // Quem chama recebe o erro, como antes. O que as fontes anteriores fizeram
+    // já está gravado, e fica registrado aqui porque o chamador não vai vê-lo.
+    for (const r of fontes) registrarFonte(r);
+    throw err;
   }
 
   return { fontes, padroesMovidos: await repararPadroes(admin) };
+}
+
+/** Uma linha de log por fonte, no nível que o desfecho pede. */
+function registrarFonte(r: ResultadoDaSincronizacao, requestId?: string): void {
+  const campos = requestId === undefined ? { ...r } : { ...r, request_id: requestId };
+  if (r.falhou) {
+    logger.error("[sync-model-catalog] fonte falhou — nada mudou nela", campos);
+  } else if (r.recusado) {
+    // Não é erro do servidor: a origem respondeu, e nós recusamos. 200 com o
+    // motivo, para o agendador não tratar como incidente e ficar retentando
+    // contra uma origem que está tendo problema.
+    logger.warn("[sync-model-catalog] rodada recusada pelo piso de sanidade", campos);
+  } else {
+    logger.info("[sync-model-catalog] concluído", campos);
+  }
 }
 
 /**
@@ -201,6 +245,69 @@ async function recusandoOSuspeito(
       motivo: err.message,
     };
   }
+}
+
+/**
+ * A fonte da Requesty nunca derruba a rodada: a origem dela é outra, e um dia
+ * ruim lá não pode custar a atualização de Anthropic, OpenAI, Google e DeepSeek.
+ * O piso de sanidade continua sendo "recusado"; qualquer outra falha é
+ * "falhou", com o motivo.
+ */
+async function isolandoAFonte(
+  rodar: () => Promise<ResultadoDaSincronizacao>,
+): Promise<ResultadoDaSincronizacao> {
+  try {
+    return await recusandoOSuspeito(FONTE_REQUESTY, rodar);
+  } catch (err) {
+    return {
+      fonte: FONTE_REQUESTY,
+      recebidos: 0,
+      gravados: 0,
+      depreciados: 0,
+      ressuscitados: 0,
+      preservados: 0,
+      falhou: true,
+      motivo: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/**
+ * A lista da própria Requesty, em `provider = 'requesty'`.
+ *
+ * As cinco linhas da migration 0410 já chegam aqui como desta fonte (a 0575 as
+ * entregou): recebem preço e data de saída em dia, mantêm o nome em português,
+ * e saem do seletor quando a Requesty deixa de listá-las — aqui a origem É o
+ * provedor, e o que ele não lista a chave dele não atende. A carência é a mesma
+ * semana dos fabricantes.
+ *
+ * Linha `manual` que alguém cadastrou à mão (um modelo privado da conta, que a
+ * lista pública não traz) continua de quem a cadastrou: é atualizada se a lista
+ * a conhecer, e nunca é aposentada por não estar nela.
+ */
+async function sincronizarRequesty(
+  admin: Admin,
+  buscar: () => Promise<ModeloDaRequesty[]>,
+  agora: Date,
+): Promise<ResultadoDaSincronizacao> {
+  const modelos = await buscar();
+  const noBanco = await lerLinhasDoProvedor(admin, FONTE_REQUESTY);
+  const tocaveis = noBanco.filter(
+    (l) => l.source === FONTE_REQUESTY || l.source === FONTE_DA_CURADORIA,
+  );
+  return conciliar(admin, {
+    fonte: FONTE_REQUESTY,
+    provider: FONTE_REQUESTY,
+    daOrigem: traduzirCatalogoDaRequesty(modelos),
+    proprias: tocaveis,
+    idsDeOutraOrigem: new Set(noBanco.filter((l) => !tocaveis.includes(l)).map((l) => l.model_id)),
+    opcoes: {
+      agora,
+      carenciaMs: CARENCIA_DO_FABRICANTE_MS,
+      adotaCuradoria: true,
+      preservaTextos: true,
+    },
+  });
 }
 
 /** O catálogo inteiro da OpenRouter, em `provider = 'openrouter'` — sem adoção e sem carência. */
@@ -354,24 +461,22 @@ function emLotes(ids: readonly string[]): string[][] {
  * Sem paginar, a leitura para em 1000 linhas e não avisa — e o efeito aqui é
  * mudo: a linha que ficou de fora da leitura nunca é vista como "sumiu da
  * origem", então nunca é aposentada. O catálogo da OpenRouter tinha 588 linhas
- * em 06/12/2026 e cresce toda semana.
+ * em 06/12/2026 e o da Requesty nasce com mais de 750.
  */
 async function lerLinhasDoProvedor(admin: Admin, provider: string): Promise<LinhaNoBanco[]> {
-  const todas: LinhaNoBanco[] = [];
-  for (let de = 0; ; de += PAGINA) {
-    const { data, error } = await admin
+  const { data, error } = await lerEmPaginas<LinhaNoBanco>((de, ate) =>
+    admin
       .from("ai_models")
       .select(
         "model_id, source, deprecated_at, missing_since, retires_at, display_name, description",
+        { count: "exact" },
       )
       .eq("provider", provider)
       .order("model_id", { ascending: true })
-      .range(de, de + PAGINA - 1);
-    if (error) throw new Error(`catalogo_leitura_falhou: ${error.message}`);
-    const pagina = (data ?? []) as LinhaNoBanco[];
-    todas.push(...pagina);
-    if (pagina.length < PAGINA) return todas;
-  }
+      .range(de, ate),
+  );
+  if (error) throw new Error(`catalogo_leitura_falhou: ${error.message}`);
+  return data;
 }
 
 /**
@@ -405,6 +510,19 @@ async function buscarDaOpenRouter(): Promise<ModeloDaOpenRouter[]> {
   const json = (await res.json()) as { data?: ModeloDaOpenRouter[] };
   if (!Array.isArray(json.data)) {
     throw new Error("catalogo_origem_shape_inesperado — a resposta não trouxe `data` como lista");
+  }
+  return json.data;
+}
+
+async function buscarDaRequesty(): Promise<ModeloDaRequesty[]> {
+  const res = await fetch(ENDPOINT_DA_REQUESTY, {
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    headers: { accept: "application/json" },
+  });
+  if (!res.ok) throw new Error(`catalogo_requesty_status_${res.status}`);
+  const json = (await res.json()) as { data?: ModeloDaRequesty[] };
+  if (!Array.isArray(json.data)) {
+    throw new Error("catalogo_requesty_shape_inesperado — a resposta não trouxe `data` como lista");
   }
   return json.data;
 }
@@ -486,20 +604,10 @@ async function handler(req: NextRequest): Promise<Response> {
       createAdminClient(),
       buscarDaOpenRouter,
       conferenciasComPrazo(),
+      new Date(),
+      buscarDaRequesty,
     );
-    for (const r of resultado.fontes) {
-      if (r.recusado) {
-        // Não é erro do servidor: a origem respondeu, e nós recusamos. 200 com o
-        // motivo, para o agendador não tratar como incidente e ficar retentando
-        // contra uma origem que está tendo problema.
-        logger.warn("[sync-model-catalog] rodada recusada pelo piso de sanidade", {
-          ...r,
-          request_id: requestId,
-        });
-      } else {
-        logger.info("[sync-model-catalog] concluído", { ...r, request_id: requestId });
-      }
-    }
+    for (const r of resultado.fontes) registrarFonte(r, requestId);
     for (const p of resultado.padroesMovidos) {
       logger.warn("[sync-model-catalog] padrão aposentado passou ao sucessor", {
         ...p,

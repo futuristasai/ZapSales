@@ -23,7 +23,7 @@ function database(existing: Row[] = []) {
     let inserted: Record<string, unknown> | undefined;
     const result = () => {
       if (table === 'organizations') return { data: { settings: { llm: { provider: 'anthropic' } } }, error: null };
-      if (table === 'ai_models') return { data: [{ model_id: 'model-A', supports_tools: true, is_default_for_provider: true }], error: null };
+      if (table === 'ai_models') return { data: [{ model_id: 'model-A', supports_tools: true, is_default_for_provider: true }], error: null, count: 1 };
       if (table === 'crm_pipelines') return { data: { id: 'default-pipeline' }, error: null };
       if (table === 'ai_provider_credentials') return { data: { id: 'credential-A' }, error: null };
       if (table === 'ai_agents') {
@@ -51,6 +51,7 @@ function database(existing: Row[] = []) {
       not: (_key: string, _op: string, _value: unknown) => builder,
       limit: (_count: number) => builder,
       order: (_key: string) => builder,
+      range: (_de: number, _ate: number) => builder,
       insert: (values: Record<string, unknown>) => { inserted = values; return builder; },
       single: async () => result(), maybeSingle: async () => result(),
       then: <T>(resolve: (value: ReturnType<typeof result>) => T) => Promise.resolve(result()).then(resolve),

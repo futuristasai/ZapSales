@@ -477,7 +477,11 @@ describe("o padrão da organização com o par (provedor, modelo) incoerente", (
           }),
           // A leitura do catálogo inteiro (`escolherModeloNoCatalogo`) é
           // aguardada direto na cadeia, sem `maybeSingle`.
-          then: (ok: (r: { data: unknown; error: unknown }) => void) => ok({ data: doCatalogo(), error: erro }),
+          // A leitura é em páginas (`lerEmPaginas`): pede a faixa, e o `count`
+          // encerra o laço.
+          range: () => chain,
+          then: (ok: (r: { data: unknown; error: unknown; count: number }) => void) =>
+            ok({ data: doCatalogo(), error: erro, count: doCatalogo().length }),
         };
         return chain;
       },

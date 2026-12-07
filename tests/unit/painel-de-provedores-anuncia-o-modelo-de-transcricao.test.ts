@@ -21,9 +21,9 @@ vi.mock("@/lib/supabase/server", () => ({
       const chain: Record<string, unknown> = {
         maybeSingle: async () => ({ data: null, error: null }),
         then: (ok: (v: unknown) => unknown, erro: (e: unknown) => unknown) =>
-          Promise.resolve({ data: [], error: null }).then(ok, erro),
+          Promise.resolve({ data: [], error: null, count: 0 }).then(ok, erro),
       };
-      for (const m of ["select", "eq", "is", "not", "order", "limit"]) chain[m] = () => chain;
+      for (const m of ["select", "eq", "is", "not", "order", "limit", "range"]) chain[m] = () => chain;
       return chain;
     },
   }),

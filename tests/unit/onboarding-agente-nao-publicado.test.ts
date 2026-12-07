@@ -119,6 +119,7 @@ function clienteFalso() {
         return b;
       },
       order: () => b,
+      range: () => b,
       limit: () => b,
       single: () => resolver(),
       // `single`/`maybeSingle` prometem UMA linha; quando o dublê da tabela
@@ -130,7 +131,11 @@ function clienteFalso() {
           ...r,
           data: Array.isArray(r.data) ? (r.data[0] ?? null) : r.data,
         })),
-      then: (ok: (r: Resposta) => unknown, no?: (e: unknown) => unknown) => resolver().then(ok, no),
+      // Leitura em páginas (`lerEmPaginas`): lista sai com o `count`, que encerra o laço.
+      then: (ok: (r: Resposta) => unknown, no?: (e: unknown) => unknown) =>
+        resolver()
+          .then((r) => (Array.isArray(r.data) ? { ...r, count: r.data.length } : r))
+          .then(ok, no),
     };
     return b;
   };

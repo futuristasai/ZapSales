@@ -489,6 +489,7 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
             latency_ms: latenciaMs,
             cost_cents: await computeCost({
               model: resolvido.modelId,
+              provider: resolvido.noCatalogo?.provider,
               promptTokens: medido.promptTokens,
               completionTokens: medido.completionTokens,
             }),

@@ -32,9 +32,17 @@ interface LinhaCatalogo {
 
 function adminComCatalogo(linhas: LinhaCatalogo[]) {
   return {
-    from: () => ({
-      select: () => Promise.resolve({ data: linhas, error: null }),
-    }),
+    // `loadPricing` lê o catálogo inteiro em páginas (`lerEmPaginas`): ordena,
+    // pede a faixa, e o `count` encerra o laço.
+    from: () => {
+      const cadeia = {
+        select: () => cadeia,
+        order: () => cadeia,
+        range: (de: number, ate: number) =>
+          Promise.resolve({ data: linhas.slice(de, ate + 1), error: null, count: linhas.length }),
+      };
+      return cadeia;
+    },
   };
 }
 

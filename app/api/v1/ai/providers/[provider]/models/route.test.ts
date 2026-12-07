@@ -70,7 +70,8 @@ const CATALOGO: LinhaDeModelo[] = [
 
 /**
  * Dublê do cliente Supabase: uma query builder encadeável E thenável, porque a
- * rota faz `await supabase.from(...).select(...).eq(...).is(...).order(...)`.
+ * rota faz `await supabase.from(...).select(...).eq(...).is(...).order(...).range(...)`.
+ * A leitura é em páginas (`lerEmPaginas`): o `count` é o que encerra o laço.
  * Devolve o catálogo inteiro — é o banco, não o filtro, quem manda.
  */
 function stubDoBanco(linhas: LinhaDeModelo[]) {
@@ -78,11 +79,14 @@ function stubDoBanco(linhas: LinhaDeModelo[]) {
     from(tabela: string) {
       if (tabela !== "ai_models") throw new Error(`tabela inesperada: ${tabela}`);
       const cadeia: Record<string, unknown> = {};
-      for (const metodo of ["select", "eq", "is", "order", "limit"]) {
+      for (const metodo of ["select", "eq", "is", "order", "limit", "range"]) {
         cadeia[metodo] = () => cadeia;
       }
       cadeia.then = (aoOk: unknown, aoErr: unknown) =>
-        Promise.resolve({ data: linhas, error: null }).then(aoOk as never, aoErr as never);
+        Promise.resolve({ data: linhas, error: null, count: linhas.length }).then(
+          aoOk as never,
+          aoErr as never,
+        );
       return cadeia;
     },
   };
