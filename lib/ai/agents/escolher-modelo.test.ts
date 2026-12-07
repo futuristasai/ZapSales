@@ -133,7 +133,12 @@ describe("escolherModeloNoCatalogo", () => {
         filtros.push(["is", coluna, valor]);
         return chain;
       },
-      then: (ok: (r: typeof resposta) => void) => ok(resposta),
+      // A leitura é em páginas (`lerEmPaginas`): ordena, pede a faixa, e o
+      // `count` encerra o laço na primeira ida.
+      order: () => chain,
+      range: () => chain,
+      then: (ok: (r: typeof resposta & { count: number }) => void) =>
+        ok({ ...resposta, count: Array.isArray(resposta.data) ? resposta.data.length : 0 }),
     };
     return { admin: chain as unknown as Parameters<typeof escolherModeloNoCatalogo>[0], filtros };
   }

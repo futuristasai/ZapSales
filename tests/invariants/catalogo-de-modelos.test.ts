@@ -62,7 +62,9 @@ describe("catálogo de modelos", () => {
         where is_default_for_provider group by provider order by provider;`,
     );
     const padroes = out.split("\n").map((l) => l.trim()).filter(Boolean);
-    expect(padroes.sort()).toEqual(["anthropic=1", "google=1", "openai=1"]);
+    // A Requesty entrou na 0575: com a lista inteira dela no catálogo, a escolha
+    // automática sem padrão curado cairia no mais barato de centenas de modelos.
+    expect(padroes.sort()).toEqual(["anthropic=1", "google=1", "openai=1", "requesty=1"]);
   });
 
   it("o padrão da Anthropic é o Sonnet 5.5 (decisão do dono do produto, 0568)", () => {

@@ -45,8 +45,8 @@ export interface ProvedorSuportado {
    * a OpenRouter e os fabricantes de `lib/ai/catalogo/fabricantes.ts`
    * (Anthropic, OpenAI, Google e DeepSeek, desde 06/12/2026 — a lista deles é
    * derivada da lista pública da OpenRouter, conferindo modelo a modelo quem o
-   * fabricante serve com a própria chave). A Requesty tem lista pública e ainda
-   * não é percorrida.
+   * fabricante serve com a própria chave) e a Requesty, pela lista pública dela
+   * (desde 07/12/2026, `lib/ai/catalogo/requesty.ts`).
    */
   catalogoSincronizavel: boolean;
   /** Onde o operador pega a chave — a tela mostra o link. */

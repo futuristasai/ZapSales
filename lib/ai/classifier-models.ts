@@ -23,6 +23,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { ehProvedorSuportado } from "@/lib/ai/pontos/provedores";
+import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
 
 /** Um modelo oferecível, já com o provedor que precisa viajar junto dele. */
 export interface ClassifierModelOption {
@@ -70,17 +71,29 @@ export async function listClassifierModels(
   }
   if (origemPorProvider.size === 0) return [];
 
-  const { data: models, error: modelErr } = await db
-    .from("ai_models")
-    .select("provider, model_id, display_name, is_default_for_provider, deprecated_at")
-    .in("provider", [...origemPorProvider.keys()])
-    .is("deprecated_at", null)
-    .order("provider", { ascending: true })
-    .order("is_default_for_provider", { ascending: false })
-    .order("display_name", { ascending: true });
+  // Em páginas: uma organização com chave de dois roteadores passa de 1000
+  // modelos, e o corte silencioso do PostgREST esconderia o segundo provedor.
+  const { data: models, error: modelErr } = await lerEmPaginas<{
+    provider: string;
+    model_id: string;
+    display_name: string | null;
+  }>((de, ate) =>
+    db
+      .from("ai_models")
+      .select("provider, model_id, display_name, is_default_for_provider, deprecated_at", {
+        count: "exact",
+      })
+      .in("provider", [...origemPorProvider.keys()])
+      .is("deprecated_at", null)
+      .order("provider", { ascending: true })
+      .order("is_default_for_provider", { ascending: false })
+      .order("display_name", { ascending: true })
+      .order("model_id", { ascending: true })
+      .range(de, ate),
+  );
   if (modelErr) throw new Error(`classifier_models_catalog_failed: ${modelErr.message}`);
 
-  return ((models ?? []) as Array<{ provider: string; model_id: string; display_name: string | null }>).map(
+  return models.map(
     (m) => ({
       provider: m.provider,
       model_id: m.model_id,

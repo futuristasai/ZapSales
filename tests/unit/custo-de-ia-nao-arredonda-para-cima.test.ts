@@ -13,8 +13,13 @@ const PRECOS = [
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => ({
+      // `ai_pricing` é lida em páginas (`lerEmPaginas`): filtra, ordena e pede a faixa.
       select: () => ({
-        is: async () => ({ data: PRECOS, error: null }),
+        is: () => ({
+          order: () => ({
+            range: async () => ({ data: PRECOS, error: null, count: PRECOS.length }),
+          }),
+        }),
       }),
     }),
   }),

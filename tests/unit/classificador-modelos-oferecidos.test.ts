@@ -20,9 +20,11 @@ function db(opts: {
   return {
     from(tabela: string) {
       const alvo = tabela === "ai_provider_credentials" ? opts.creds : opts.models;
-      const resultado = { data: alvo?.data ?? [], error: alvo?.error ?? null };
+      // O catálogo é lido em páginas (`lerEmPaginas`): o `count` encerra o laço.
+      const linhas = alvo?.data ?? [];
+      const resultado = { data: linhas, error: alvo?.error ?? null, count: linhas.length };
       const builder: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "not", "is", "order"]) {
+      for (const m of ["select", "eq", "not", "is", "order", "range"]) {
         builder[m] = () => builder;
       }
       builder["in"] = (_col: string, valores: unknown) => {

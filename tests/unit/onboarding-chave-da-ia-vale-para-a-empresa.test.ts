@@ -109,9 +109,15 @@ function clienteFalso() {
         return b;
       },
       limit: () => b,
+      order: () => b,
+      range: () => b,
       single: () => resolver(),
       maybeSingle: () => resolver(),
-      then: (ok: (r: Resposta) => unknown, no?: (e: unknown) => unknown) => resolver().then(ok, no),
+      // Leitura em páginas (`lerEmPaginas`): lista sai com o `count`, que encerra o laço.
+      then: (ok: (r: Resposta) => unknown, no?: (e: unknown) => unknown) =>
+        resolver()
+          .then((r) => (Array.isArray(r.data) ? { ...r, count: r.data.length } : r))
+          .then(ok, no),
     };
     return b;
   };

@@ -23,6 +23,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
+
 export interface ModeloDoCatalogo {
   model_id: string;
   is_default_for_provider?: boolean | null;
@@ -116,15 +118,24 @@ export async function escolherModeloNoCatalogo(
   provider: string,
 ): Promise<EscolhaDeModelo | null> {
   try {
-    const { data, error } = await admin
-      .from("ai_models")
-      .select(
-        "model_id, is_default_for_provider, supports_tools, input_price_per_million_cents, output_price_per_million_cents",
-      )
-      .eq("provider", provider)
-      .is("deprecated_at", null);
+    // Em páginas: a escolha é "o padrão curado, senão o mais barato que serve",
+    // e decidir isso sobre as primeiras 1000 linhas de um roteador com mais do
+    // que isso é decidir sobre uma amostra — o padrão curado pode estar na parte
+    // que não veio.
+    const { data, error } = await lerEmPaginas<ModeloDoCatalogo>((de, ate) =>
+      admin
+        .from("ai_models")
+        .select(
+          "model_id, is_default_for_provider, supports_tools, input_price_per_million_cents, output_price_per_million_cents",
+          { count: "exact" },
+        )
+        .eq("provider", provider)
+        .is("deprecated_at", null)
+        .order("model_id", { ascending: true })
+        .range(de, ate),
+    );
     if (error) return null;
-    return escolherModeloDoProvedor((data ?? []) as ModeloDoCatalogo[]);
+    return escolherModeloDoProvedor(data);
   } catch {
     // O `null` já é a informação: todo chamador registra a leitura que falhou.
     return null;

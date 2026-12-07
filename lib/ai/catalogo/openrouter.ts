@@ -121,8 +121,13 @@ export const FONTE_OPENROUTER = "openrouter";
  * fatura. A doutrina do repo já diz isso em `llm_calls.cost_cents` ("null =
  * preço desconhecido — nunca inventar 0").
  */
-export function precoParaCentavosPorMilhao(valor: string | null | undefined): number | null {
-  if (valor === null || valor === undefined || valor.trim() === "") return null;
+export function precoParaCentavosPorMilhao(
+  valor: string | number | null | undefined,
+): number | null {
+  if (valor === null || valor === undefined) return null;
+  // A OpenRouter publica o preço como texto (`"0.00001"`); a Requesty, como
+  // número. O texto vazio é "não informado"; o número já chega pronto.
+  if (typeof valor === "string" && valor.trim() === "") return null;
   const dolaresPorToken = Number(valor);
   if (!Number.isFinite(dolaresPorToken) || dolaresPorToken < 0) return null;
   // Modelo gratuito é 0 de verdade e precisa continuar sendo 0 — distinto de
@@ -199,7 +204,7 @@ export function traduzirCatalogo(modelos: readonly ModeloDaOpenRouter[]): LinhaD
  * A descrição da OpenRouter é longa e vem com markdown e links. A tela mostra
  * uma linha; guardar o texto inteiro só engorda a resposta da API do painel.
  */
-function primeiraFrase(texto: string | null | undefined): string | null {
+export function primeiraFrase(texto: string | null | undefined): string | null {
   if (!texto) return null;
   const limpo = texto
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1") // link markdown → só o texto

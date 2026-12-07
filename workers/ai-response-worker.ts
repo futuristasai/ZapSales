@@ -301,6 +301,7 @@ export async function processMessageReceived(row: EventRow): Promise<ProcessResu
         latency_ms: response.latency_ms,
         cost_cents: await computeCost({
           model: resolvido.modelId,
+          provider: resolvido.noCatalogo?.provider,
           promptTokens: response.prompt_tokens,
           completionTokens: response.completion_tokens,
         }),
@@ -327,6 +328,7 @@ export async function processMessageReceived(row: EventRow): Promise<ProcessResu
       latency_ms: response.latency_ms,
       cost_cents: await computeCost({
         model: resolvido.modelId,
+        provider: resolvido.noCatalogo?.provider,
         promptTokens: response.prompt_tokens,
         completionTokens: response.completion_tokens,
       }),

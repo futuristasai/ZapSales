@@ -7,9 +7,10 @@ minutos depois de instalar ou atualizar (`docker/scheduler/entrypoint.sh`).
 
 ## De onde vêm os dados
 
-Uma origem só, pública e sem chave: a lista da OpenRouter
-(`GET https://openrouter.ai/api/v1/models`). Ela alimenta cinco conjuntos de
-linhas, e cada conjunto tem o seu dono na coluna `source`:
+Duas origens, públicas e sem chave. A lista da OpenRouter
+(`GET https://openrouter.ai/api/v1/models`) alimenta cinco conjuntos de linhas;
+a da Requesty (`GET https://router.requesty.ai/v1/models`), um. Cada conjunto
+tem o seu dono na coluna `source`:
 
 | `provider` | `source` | O que entra |
 |---|---|---|
@@ -18,6 +19,7 @@ linhas, e cada conjunto tem o seu dono na coluna `source`:
 | `openai` | `openrouter-openai` | O que a OpenAI atende com a chave dela. |
 | `google` | `openrouter-google` | O que o Google AI Studio atende com a chave dele. |
 | `deepseek` | `openrouter-deepseek` | Os dois modelos que a DeepSeek atende. |
+| `requesty` | `requesty` | Todo modelo de conversa que a Requesty lista. |
 
 Para os fabricantes, a rodada faz uma segunda consulta por modelo
 (`/models/{id}/endpoints`) e só aceita o modelo quando há um endpoint **do
@@ -31,8 +33,31 @@ As regras de cada fabricante (qual id é estável, qual é apelido que o
 fabricante redireciona) estão em `lib/ai/catalogo/fabricantes.ts`, e são
 medidas contra uma foto real da lista em `tests/unit/catalogo-fabricantes.test.ts`.
 
-A Requesty tem lista pública própria e **ainda não é percorrida**: as linhas
-dela continuam sendo as das migrations.
+### A Requesty
+
+A lista é dela mesma, então não há segunda consulta: o que a Requesty lista é o
+que a chave dela atende. A tradução está em `lib/ai/catalogo/requesty.ts` e é
+medida contra uma foto real da lista em `tests/unit/catalogo-requesty.test.ts`.
+
+- **Entra** todo modelo com `api: "chat"` que devolve texto. Gerador de imagem
+  fica de fora. Variante de região (`@eu-west-1`) e de faixa (`:flex`) é modelo
+  próprio, com o id inteiro.
+- **O nome é o id.** A lista não traz nome de exibição, e o id é o que distingue
+  hospedeiro e região. As cinco linhas da migration 0410 mantêm o nome em
+  português.
+- **Modelo com data de saída entra**, com a data. Num roteador a pessoa escolhe
+  entre o que existe; quem cura quais oferecer são os fabricantes, acima.
+- **Temperatura fica como "não sei"** (`sampling: null`): a lista não informa, e
+  "não sei" é "não mexa". Níveis de raciocínio e teto de resposta vêm da lista.
+- **Sair** segue a regra geral abaixo, com a carência de 7 dias.
+- **A Requesty fora do ar não derruba a rodada.** A fonte dela roda primeiro e
+  isolada: a falha vira `falhou: true` no log daquela fonte, e a OpenRouter e os
+  fabricantes rodam normalmente. O contrário não vale: sem a OpenRouter a rodada
+  termina em erro, como sempre, mas o que a Requesty já gravou fica gravado.
+
+As cinco linhas escritas à mão pela 0410 foram entregues à fonte `requesty`
+pela migration 0575. Linha `manual` que alguém cadastre no provedor (um modelo
+privado da conta, que a lista pública não traz) nunca é aposentada por ausência.
 
 ## Entrar, atualizar, sair
 
@@ -72,6 +97,31 @@ antigas.
 
 O padrão que uma **organização** escolheu em Qual IA usar mora em
 `organizations.settings.llm` e não é tocado por nada disso.
+
+Os roteadores diferem aqui. A OpenRouter não tem padrão curado: a escolha
+automática (`lib/ai/agents/escolher-modelo.ts`) fica com o modelo pago mais
+barato que usa ferramentas. A Requesty tem — `openai/gpt-5.6-luna`, semeado pela
+0575 —, porque na lista dela o mais barato com ferramentas é um modelo pequeno
+demais para atender cliente.
+
+## Leitura em páginas
+
+O PostgREST corta toda resposta em `PGRST_DB_MAX_ROWS` (1000 no
+`docker-compose.prod.yml`) e não avisa. Com a lista da Requesty o catálogo passa
+de mil linhas, então toda leitura de `ai_models` ou de `ai_pricing` que pode
+trazer muitas linhas usa `lerEmPaginas` (`lib/supabase/ler-em-paginas.ts`): pede
+a contagem (`{ count: "exact" }`), ordena por uma chave única e lê até o total.
+Quem cobra é `tests/unit/catalogo-de-modelos-lido-em-paginas.test.ts`, que
+reprova consulta a essas tabelas sem `range`, `limit`, `single`/`maybeSingle`.
+
+## Preço por provedor
+
+O mesmo id (`google/gemini-3.6-flash`) é vendido pela OpenRouter e pela
+Requesty, nem sempre pelo mesmo preço. `ai_pricing` guarda uma linha por id — a
+do provedor mais barato. Por isso `computeCost` (`lib/ai/cost.ts`) recebe o
+provedor que atendeu a chamada e, para id de roteador (com barra), usa primeiro
+o preço da linha daquele provedor em `ai_models`. Sem provedor informado, ou
+sem linha, a conta segue como era.
 
 ## O que cada modelo aceita
 
@@ -133,7 +183,8 @@ sincronização adota a linha `manual` que a origem conhece.
 ## Conferir
 
 ```bash
-# o que a última rodada fez, por fonte
+# o que a última rodada fez, por fonte (uma linha por fonte; `falhou` e
+# `recusado` aparecem aqui)
 docker compose logs app --since 26h | grep sync-model-catalog
 
 # o estado do catálogo

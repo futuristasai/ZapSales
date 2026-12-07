@@ -15,6 +15,7 @@
  */
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
 
 interface PricingRow {
   model: string;
@@ -33,12 +34,21 @@ async function loadPricing(): Promise<Map<string, PricingRow>> {
     return _pricingCache;
   }
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("ai_pricing")
-    .select(
-      "model, prompt_cents_per_million_tokens, completion_cents_per_million_tokens, embedding_cents_per_million_tokens",
-    )
-    .is("superseded_at", null);
+  // Em páginas: `ai_pricing` é derivada do catálogo a cada atualização do
+  // sistema (bloco "ai_pricing backfill" do `baseline.sql`), uma linha por id de
+  // modelo. Tinha 634 linhas em produção em 07/12/2026 e passa de 1000 quando a
+  // lista da Requesty entra — e o PostgREST corta em 1000 sem avisar.
+  const { data, error } = await lerEmPaginas<PricingRow>((de, ate) =>
+    admin
+      .from("ai_pricing")
+      .select(
+        "model, prompt_cents_per_million_tokens, completion_cents_per_million_tokens, embedding_cents_per_million_tokens",
+        { count: "exact" },
+      )
+      .is("superseded_at", null)
+      .order("model", { ascending: true })
+      .range(de, ate),
+  );
 
   if (error) {
     // Surface but don't crash — cost will be 0 and the row stays auditable.
@@ -46,7 +56,7 @@ async function loadPricing(): Promise<Map<string, PricingRow>> {
   }
 
   const map = new Map<string, PricingRow>();
-  for (const row of (data ?? []) as PricingRow[]) {
+  for (const row of data) {
     map.set(row.model, row);
   }
   _pricingCache = map;
@@ -63,6 +73,11 @@ function toNumber(v: string | number | null | undefined): number {
 
 export interface ComputeCostInput {
   model: string;
+  /**
+   * O provedor que atendeu a chamada, quando quem chama sabe. Só muda a conta
+   * para id de ROTEADOR (`fabricante/modelo`) — ver `precoDoProvedor`.
+   */
+  provider?: string;
   promptTokens?: number;
   completionTokens?: number;
   /** For embedding-only models, treat tokens as embedding tokens. */
@@ -117,10 +132,82 @@ async function precoDoCatalogo(
   return { prompt, completion };
 }
 
+const _precoDoProvedor = new Map<
+  string,
+  { em: number; preco: { prompt: number; completion: number } | null }
+>();
+
+/**
+ * O preço da linha do catálogo DAQUELE provedor, para id de roteador.
+ *
+ * O mesmo id (`openai/gpt-5.6-sol`, `google/gemini-3.6-flash`) é vendido pela
+ * OpenRouter e pela Requesty, e nem sempre pelo mesmo preço. Medido em
+ * 07/12/2026: 64 ids em comum entre as duas listas, 9 com preço diferente — o
+ * `google/gemini-3.6-flash` custava o dobro numa delas. `ai_pricing` tem UMA
+ * linha por id (a do provedor mais barato) e `precoDoCatalogo` não sabe de quem
+ * foi a chamada; os dois cobravam de um provedor o preço do outro. Enquanto a
+ * Requesty tinha cinco modelos escritos à mão, o defeito alcançava no máximo
+ * cinco ids; com a lista inteira dela no catálogo, alcança todos os comuns.
+ *
+ * Só para id com barra: nos provedores diretos o id não se repete entre
+ * provedores, e a conta deles segue exatamente como era.
+ *
+ * `null` é "não achei" (sem linha, ou linha sem preço) — quem chama segue pelo
+ * caminho de antes. Nunca lança.
+ */
+async function precoDoProvedor(
+  provider: string,
+  modelo: string,
+): Promise<{ prompt: number; completion: number } | null> {
+  const chave = `${provider}|${modelo}`;
+  const agora = Date.now();
+  const guardado = _precoDoProvedor.get(chave);
+  if (guardado && agora - guardado.em < PRICING_TTL_MS) return guardado.preco;
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("ai_models")
+      .select("input_price_per_million_cents, output_price_per_million_cents")
+      .eq("provider", provider)
+      .eq("model_id", modelo)
+      .limit(1)
+      .maybeSingle();
+    // Falha de leitura não é guardada: a próxima chamada tenta de novo.
+    if (error) return null;
+    const linha = data as {
+      input_price_per_million_cents: number | null;
+      output_price_per_million_cents: number | null;
+    } | null;
+    const semPreco =
+      !linha ||
+      (linha.input_price_per_million_cents === null &&
+        linha.output_price_per_million_cents === null);
+    const preco = semPreco
+      ? null
+      : {
+          prompt: toNumber(linha.input_price_per_million_cents),
+          completion: toNumber(linha.output_price_per_million_cents),
+        };
+    _precoDoProvedor.set(chave, { em: agora, preco });
+    return preco;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Returns cost in **cents** (fracionado, sem arredondar). Zero when pricing missing.
  */
 export async function computeCost(input: ComputeCostInput): Promise<number> {
+  if (input.provider && input.model.includes("/") && !input.embeddingTokens) {
+    const doProvedor = await precoDoProvedor(input.provider, input.model);
+    if (doProvedor) {
+      return (
+        ((input.promptTokens ?? 0) * doProvedor.prompt) / 1_000_000 +
+        ((input.completionTokens ?? 0) * doProvedor.completion) / 1_000_000
+      );
+    }
+  }
   const pricing = await loadPricing();
   const row = pricing.get(input.model);
   if (!row) {
@@ -155,4 +242,5 @@ export async function computeCost(input: ComputeCostInput): Promise<number> {
 export function _resetPricingCacheForTests(): void {
   _pricingCache = null;
   _pricingFetchedAt = 0;
+  _precoDoProvedor.clear();
 }

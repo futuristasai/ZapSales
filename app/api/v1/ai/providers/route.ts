@@ -34,6 +34,7 @@ import { lerAmbiente } from "@/lib/instalacao/ambiente";
 import { modeloDeTranscricaoEmVigor } from "@/lib/messaging/media/transcription";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 export const dynamic = "force-dynamic";
@@ -67,14 +68,23 @@ export async function GET(): Promise<Response> {
       .select("id, provider, label, api_key_last4, validated_at, is_active")
       .eq("organization_id", org.orgId)
       .eq("is_active", true),
-    db
-      .from("ai_models")
-      .select(
-        "provider, model_id, display_name, supports_tools, supports_vision, input_price_per_million_cents, output_price_per_million_cents, context_window",
-      )
-      .is("deprecated_at", null)
-      .order("provider")
-      .order("display_name"),
+    // O catálogo INTEIRO, de todos os provedores — e por isso em páginas. Com a
+    // lista da Requesty ele passou de 1.200 modelos vivos; a leitura direta
+    // parava em 1000, e como a ordem começa pelo provedor, quem sumia da tela
+    // era o fim do alfabeto: a própria Requesty.
+    lerEmPaginas<ModeloDoCatalogo>((de, ate) =>
+      db
+        .from("ai_models")
+        .select(
+          "provider, model_id, display_name, supports_tools, supports_vision, input_price_per_million_cents, output_price_per_million_cents, context_window",
+          { count: "exact" },
+        )
+        .is("deprecated_at", null)
+        .order("provider")
+        .order("display_name")
+        .order("model_id")
+        .range(de, ate),
+    ),
     db.from("organizations").select("settings").eq("id", org.orgId).maybeSingle(),
     db
       .from("ai_agents")
@@ -109,7 +119,7 @@ export async function GET(): Promise<Response> {
   // coluna — a mesma que discordava do motor. Reconciliar aqui, uma vez, é o
   // que faz a lista, o aviso do binding e o motor darem a MESMA resposta.
   // Ver `lib/ai/pontos/capacidade-em-vigor.ts`.
-  const modelos = ((modelosRes.data ?? []) as ModeloDoCatalogo[]).map((m) => ({
+  const modelos = modelosRes.data.map((m) => ({
     ...m,
     supports_vision: enxergaImagem({
       provider: m.provider,

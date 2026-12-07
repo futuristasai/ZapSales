@@ -11,6 +11,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
+import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
 import { lerParticularidades } from "@/lib/ai/catalogo/particularidades";
 import { ehProvedorSuportado } from "@/lib/ai/pontos/provedores";
 
@@ -45,13 +46,22 @@ export async function GET(
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("ai_models")
-    .select(MODEL_COLUMNS)
-    .eq("provider", provider)
-    .is("deprecated_at", null)
-    .order("is_default_for_provider", { ascending: false })
-    .order("input_price_per_million_cents", { ascending: true });
+  // Em páginas: um roteador passa de 700 modelos vivos, e o PostgREST corta a
+  // resposta em 1000 sem avisar. Como a ordem é "padrão primeiro, depois o mais
+  // barato", o corte tiraria do seletor justamente os modelos mais caros — que
+  // costumam ser os melhores. `model_id` fecha a ordenação: sem chave única no
+  // fim, duas páginas podem repetir uma linha e pular outra.
+  const { data, error } = await lerEmPaginas((de, ate) =>
+    supabase
+      .from("ai_models")
+      .select(MODEL_COLUMNS, { count: "exact" })
+      .eq("provider", provider)
+      .is("deprecated_at", null)
+      .order("is_default_for_provider", { ascending: false })
+      .order("input_price_per_million_cents", { ascending: true })
+      .order("model_id", { ascending: true })
+      .range(de, ate),
+  );
 
   if (error) {
     return fail("internal_error", "Erro ao listar modelos.", 500, { requestId });
@@ -78,7 +88,7 @@ export async function GET(
   // lido pela única porta que conhece a forma (`lerParticularidades`):
   // `sampling` diz se o modelo usa a temperatura — `rejected`/`ignored` é o que
   // faz o editor avisar que o ajuste não vale para ele; `null` é "não sei".
-  const models = (data ?? [])
+  const models = data
     .filter((m) => m.supports_tools === true)
     .map(({ metadata, ...modelo }) => ({
       ...modelo,

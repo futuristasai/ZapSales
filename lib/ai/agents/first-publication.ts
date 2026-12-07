@@ -1,5 +1,6 @@
 import { listSelectableChannels, type SelectableChannel } from "@/lib/channels/selectable";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
 import { capacidadesPadraoDoOnboarding } from "./capacidades-padrao";
 import { escolherModeloDoProvedor } from "./escolher-modelo";
 import type { ColunasDoModelo } from "./modelos";
@@ -214,22 +215,30 @@ export async function publishFirstVersion(
   // sincronizados e NENHUM marcado como padrão, porque o cron de catálogo não
   // escreve esse campo. A regra de escolha (com o requisito de ferramentas)
   // vive em `escolherModeloDoProvedor`.
-  const { data: modelos } = await admin
-    .from("ai_models")
-    .select(
-      "model_id, is_default_for_provider, supports_tools, input_price_per_million_cents, output_price_per_million_cents",
-    )
-    .eq("provider", provider)
-    .is("deprecated_at", null);
-
-  const escolha = escolherModeloDoProvedor(
-    (modelos ?? []) as Parameters<typeof escolherModeloDoProvedor>[0],
+  //
+  // Em páginas, pelo mesmo motivo de `escolherModeloNoCatalogo`: um roteador
+  // passa de 1000 modelos, e o padrão curado pode estar depois do corte.
+  const { data: modelos } = await lerEmPaginas<
+    Parameters<typeof escolherModeloDoProvedor>[0][number]
+  >((de, ate) =>
+    admin
+      .from("ai_models")
+      .select(
+        "model_id, is_default_for_provider, supports_tools, input_price_per_million_cents, output_price_per_million_cents",
+        { count: "exact" },
+      )
+      .eq("provider", provider)
+      .is("deprecated_at", null)
+      .order("model_id", { ascending: true })
+      .range(de, ate),
   );
+
+  const escolha = escolherModeloDoProvedor(modelos);
   if (!escolha.escolhido) {
     return { published: false, reason: "no_model", provider, motivo: escolha.motivo };
   }
   const modelId = selection?.model ?? escolha.modelId;
-  if (selection && !(modelos ?? []).some((m) => m.model_id === modelId && m.supports_tools))
+  if (selection && !modelos.some((m) => m.model_id === modelId && m.supports_tools))
     return { published: false, reason: "failed", message: "model_not_found" };
 
   // "Em que negócios ele pode mexer". Toda organização nasce com um funil de
