@@ -45,7 +45,12 @@ import {
 import { FaixaRecomendada } from "@/components/guia/FaixaRecomendada";
 import { ResumoDaIAFaixa } from "@/components/ia/ResumoDaIA";
 import { useT } from "@/hooks/i18n/useT";
-import { recomendarParaOPadrao, resumoDaIA, type RecomendacaoDoPadrao } from "@/lib/ia/resumo-da-ia";
+import { modelosDoPadrao } from "@/lib/ai/pontos/modelos-do-padrao";
+import {
+  recomendarParaOPadrao,
+  resumoDaIA,
+  type RecomendacaoDoPadrao,
+} from "@/lib/ia/resumo-da-ia";
 
 import { CartaoDeMapas } from "./CartaoDeMapas";
 import { CartaoDeRespostaEmAudio } from "./CartaoDeRespostaEmAudio";
@@ -329,9 +334,10 @@ function CartaoDoPadrao({
   const [modelId, setModelId] = useState(dados.padrao.defaultModel ?? "");
   const [salvando, setSalvando] = useState(false);
 
+  // Só modelo que conversa — a regra e o porquê em `modelosDoPadrao`.
   const modelosDoProvedor = useMemo(
-    () => dados.modelos.filter((m) => m.provider === provider),
-    [dados.modelos, provider],
+    () => modelosDoPadrao(dados.modelos, provider, dados.padrao.defaultModel),
+    [dados.modelos, dados.padrao.defaultModel, provider],
   );
 
   // Quantos pontos herdam HOJE. É o número que explica por que esta caixa

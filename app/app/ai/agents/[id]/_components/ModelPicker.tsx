@@ -28,6 +28,11 @@ export interface ModelOption {
   display_name: string;
   context_window: number | null;
   is_default_for_provider: boolean;
+  /**
+   * O que o modelo faz com a temperatura, segundo o catálogo: `accepted` usa,
+   * `rejected` recusa, `ignored` aceita e não usa. `null`/ausente = não sabemos.
+   */
+  sampling?: "accepted" | "rejected" | "ignored" | null;
 }
 
 interface Props {

@@ -81,8 +81,40 @@ acontece com temperatura, teto de resposta e se dá para obrigar o uso de uma
 ferramenta. Só `lib/ai/catalogo/particularidades.ts` lê esse campo. `null` quer
 dizer "não sei", nunca "não aceita".
 
-Nesta versão as particularidades são **gravadas**; o motor do agente ainda não
-as consulta para montar a chamada.
+### Como o motor usa
+
+A regra é pura e mora em `lib/ai/catalogo/ajustes-da-chamada.ts`; quem lê a linha
+na hora da chamada é `lib/ai/catalogo/particularidades-do-modelo.ts`, com memória
+de dez minutos por par (provedor, modelo). Sem linha no catálogo, ou com o banco
+fora do ar, a chamada sai exatamente como saía: o ajuste nunca é motivo de o
+agente não responder.
+
+| O que | Regra |
+|---|---|
+| Temperatura, `topP`, `topK` | Não são enviados ao modelo que os recusa (`rejected`) ou ignora (`ignored`). |
+| Nível de raciocínio (`OPENAI_REASONING_EFFORT`) | Vira o nível aceito mais próximo do pedido; no empate, o menor. Modelo que o catálogo diz não raciocinar não recebe o campo. Fora do catálogo vale a regra pelo nome do modelo. |
+| Teto de resposta | Desce ao máximo que o modelo entrega. Chamada auxiliar com teto próprio (classificar, sugerir funil) ganha 4096 tokens de reserva quando o modelo vai raciocinar, sem passar do limite que a organização escolheu. |
+
+Onde é aplicado: `runModelCall` (todo turno do agente e os pontos auxiliares que
+passam por ele), a leitura de clima (`workers/ai-sentiment-worker.ts`), a
+sugestão de funil do onboarding (`app/actions/onboarding/montarQuadro.ts`) e a
+descrição de imagem (`workers/media-derive-worker.ts`, só o nível de raciocínio).
+
+Quando houve ajuste, a linha de log `llm: chamada concluída` traz
+`ajustes_ao_modelo` com o que mudou (`amostragem_retirada`,
+`reserva_para_raciocinio`, `teto_limitado_ao_modelo`). É a resposta a "por que a
+temperatura que eu configurei não está valendo":
+
+```bash
+docker logs --since 1h zapsales-worker-1 2>&1 | grep -a "ajustes_ao_modelo" | tail -5
+```
+
+Na tela, o editor do agente avisa embaixo do campo **Temperatura** quando o
+modelo escolhido não usa o ajuste. A informação vem da rota do seletor
+(`GET /api/v1/ai/providers/:provider/models`, campo `sampling`).
+
+Ainda não usado: `forced_tool_choice`. Nenhuma chamada do produto obriga uma
+ferramenta hoje.
 
 ## Fixar uma linha à mão
 

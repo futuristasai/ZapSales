@@ -13,6 +13,8 @@ import { generateText } from "ai";
 
 import { audit } from "@/lib/audit";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { ajustarChamada } from "@/lib/ai/catalogo/ajustes-da-chamada";
+import { particularidadesComLeitura } from "@/lib/ai/catalogo/particularidades-do-modelo";
 import { buildModel, chaveDePlataforma } from "@/lib/ai/runtime/agent";
 import { loadCredential } from "@/lib/ai/credentials";
 import { slugDeNome } from "@/lib/leads/stage-editing";
@@ -113,6 +115,9 @@ async function carregarQuadroAtual(
   };
 }
 
+/** Tokens de resposta que a sugestão de funil pode usar (sete linhas de JSON). */
+const TETO_DA_SUGESTAO = 900;
+
 export interface DadosDoPasso {
   atual: QuadroAtual | null;
   sugestao: Sugestao;
@@ -156,15 +161,29 @@ export async function dadosDoPasso(negocio: string): Promise<DadosDoPasso> {
     };
   }
 
+  // Teto baixo de propósito: são sete linhas de JSON. Um modelo que resolva
+  // discursar bate no teto em vez de queimar o crédito de quem acabou de colar
+  // a chave. Mas num modelo que RACIOCINA antes de responder o raciocínio é
+  // descontado do teto, e os 900 acabavam antes do JSON: a pessoa via o funil
+  // genérico do pacote sem saber que a IA dela nem chegou a propor. O ajuste
+  // soma a reserva de raciocínio só para esses modelos (o padrão do Google,
+  // por exemplo, é um deles).
+  const particularidades = await particularidadesComLeitura(cerebro.provider, cerebro.model, () =>
+    admin
+      .from("ai_models")
+      .select("metadata")
+      .eq("provider", cerebro.provider)
+      .eq("model_id", cerebro.model)
+      .maybeSingle(),
+  );
+  const ajuste = ajustarChamada({ particularidades, tetoDoChamador: TETO_DA_SUGESTAO });
+
   const sugestao = await sugerirFunil(ctx, async ({ system, prompt }) => {
     const r = await generateText({
       model: buildModel(cerebro.provider, cerebro.apiKey, cerebro.model),
       system,
       prompt,
-      // Teto baixo de propósito: são sete linhas de JSON. Um modelo que resolva
-      // discursar bate no teto em vez de queimar o crédito de quem acabou de
-      // colar a chave.
-      maxOutputTokens: 900,
+      maxOutputTokens: ajuste.maxOutputTokens,
     });
     return r.text;
   });

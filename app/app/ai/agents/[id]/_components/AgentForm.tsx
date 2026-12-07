@@ -1730,6 +1730,24 @@ export function AgentForm(props: Props) {
                     {validation.temperature ? (
                       <p className="text-xs text-destructive">{validation.temperature}</p>
                     ) : null}
+                    {/*
+                      O modelo escolhido não usa temperatura (o catálogo diz
+                      `rejected` ou `ignored`), e o motor não a envia para ele.
+                      Sem este aviso o campo prometia um efeito que não existe:
+                      a pessoa mexia no número e as respostas não mudavam. O
+                      campo continua editável porque o valor é da VERSÃO do
+                      agente e volta a valer se o modelo for trocado.
+                    */}
+                    {modelMeta?.sampling === "rejected" || modelMeta?.sampling === "ignored" ? (
+                      <p
+                        className="text-xs text-amber-700 dark:text-amber-400"
+                        data-testid="temperatura-sem-efeito"
+                      >
+                        {t(
+                          "O modelo escolhido não usa este ajuste: ele decide sozinho a variação das respostas. O valor fica guardado e só passa a valer se você trocar para um modelo que aceite temperatura.",
+                        )}
+                      </p>
+                    ) : null}
                     <p className="text-xs text-muted-foreground">
                       {t(
                         "Perto de 0, as respostas ficam mais previsíveis; perto de 1, mais variadas. Se você não entende o parâmetro, deixe em branco.",

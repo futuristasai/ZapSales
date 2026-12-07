@@ -11,6 +11,7 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { loadAuthUser } from "@/lib/auth/server";
 import { orgAtivaDaApi } from "@/lib/auth/require-role";
 import { createClient } from "@/lib/supabase/server";
+import { lerParticularidades } from "@/lib/ai/catalogo/particularidades";
 import { ehProvedorSuportado } from "@/lib/ai/pontos/provedores";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,7 @@ export const dynamic = "force-dynamic";
 // lado oferecia.
 
 const MODEL_COLUMNS =
-  "id, provider, model_id, display_name, description, context_window, input_price_per_million_cents, output_price_per_million_cents, supports_tools, is_default_for_provider, deprecated_at, released_at";
+  "id, provider, model_id, display_name, description, context_window, input_price_per_million_cents, output_price_per_million_cents, supports_tools, is_default_for_provider, deprecated_at, released_at, metadata";
 
 export async function GET(
   _req: NextRequest,
@@ -72,7 +73,17 @@ export async function GET(
   // O filtro é em memória de propósito: são no máximo centenas de linhas, e
   // assim o teste da rota enxerga a regra (um `eq` no banco o esconderia do
   // dublê, que devolve a lista inteira).
-  const models = (data ?? []).filter((m) => m.supports_tools === true);
+  //
+  // O `metadata` cru NÃO sai daqui. A tela recebe só o que precisa saber e já
+  // lido pela única porta que conhece a forma (`lerParticularidades`):
+  // `sampling` diz se o modelo usa a temperatura — `rejected`/`ignored` é o que
+  // faz o editor avisar que o ajuste não vale para ele; `null` é "não sei".
+  const models = (data ?? [])
+    .filter((m) => m.supports_tools === true)
+    .map(({ metadata, ...modelo }) => ({
+      ...modelo,
+      sampling: lerParticularidades(metadata)?.sampling ?? null,
+    }));
 
   return ok({ models }, { requestId });
 }

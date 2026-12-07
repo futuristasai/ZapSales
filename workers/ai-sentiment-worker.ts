@@ -25,6 +25,8 @@ import { z } from "zod";
 import { costCents } from "@/lib/agent-engine/edge/llm/pricing";
 import { resolverAgenteDaConversa } from "@/lib/ai/agents/agente-da-conversa";
 import { agenteAtende, precisaRecuperarLegado } from "@/lib/ai/agents/no-ar";
+import { ajustarChamada } from "@/lib/ai/catalogo/ajustes-da-chamada";
+import { particularidadesComLeitura } from "@/lib/ai/catalogo/particularidades-do-modelo";
 import { computeCost } from "@/lib/ai/cost";
 import { avisarNaCentral, fecharAvisoDoJev } from "@/lib/ai/decisao/aviso";
 import { MODELO_DO_JEV } from "@/lib/ai/decisao/cliente";
@@ -432,7 +434,25 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
         let medido: Awaited<ReturnType<typeof classificarComLlm>> | null = null;
         let erroDaIa: unknown = null;
         try {
-          medido = await classificarComLlm(resolvido.model, body);
+          // O que este modelo aceita, lido do catálogo. Sem o par (provedor,
+          // id) ou sem linha no catálogo, a chamada sai como sempre saiu.
+          const alvo = resolvido.noCatalogo;
+          const particularidades = alvo
+            ? await particularidadesComLeitura(alvo.provider, alvo.modelId, () =>
+                admin
+                  .from("ai_models")
+                  .select("metadata")
+                  .eq("provider", alvo.provider)
+                  .eq("model_id", alvo.modelId)
+                  .maybeSingle(),
+              )
+            : null;
+          const ajuste = ajustarChamada({
+            particularidades,
+            temperature: 0,
+            tetoDoChamador: TETO_DA_CLASSIFICACAO,
+          });
+          medido = await classificarComLlm(resolvido.model, body, ajuste);
         } catch (err) {
           erroDaIa = err;
           // A FALHA também vira linha em `llm_calls`. A 0128 fez isso para o seam do
@@ -586,9 +606,26 @@ export async function processSentiment(event: EventRow): Promise<SentimentResult
   }
 }
 
+/**
+ * Teto de tokens da classificação. 80 era pequeno demais e nunca tinha sido
+ * exercitado (o worker morria antes, na autenticação). `generateObject` com
+ * Anthropic usa modo FERRAMENTA: o JSON vai dentro de um tool_use, que custa bem
+ * mais que texto puro. Medido com mensagens reais desta instalação: 2 de 3
+ * paravam em `stop_reason: max_tokens` com o JSON cortado no meio — daí o "No
+ * object generated: response did not match schema", que parecia erro de esquema
+ * e era truncamento. Pico observado: 146 sem as descrições, 84 com elas. 256 dá
+ * folga sem virar cheque em branco.
+ *
+ * Num modelo que raciocina antes de responder, o raciocínio é descontado deste
+ * teto e os 256 acabavam antes do JSON começar: por isso o valor passa por
+ * `ajustarChamada`, que soma a reserva de raciocínio só para esses modelos.
+ */
+const TETO_DA_CLASSIFICACAO = 256;
+
 async function classificarComLlm(
   model: LanguageModel,
   body: string,
+  ajuste: { temperature: number | undefined; maxOutputTokens: number | undefined },
 ): Promise<{ score: number; promptTokens: number; completionTokens: number }> {
   const abortController = new AbortController();
   const timeout = setTimeout(() => abortController.abort(), CLASSIFY_TIMEOUT_MS);
@@ -598,16 +635,10 @@ async function classificarComLlm(
       schema: sentimentSchema,
       system: SENTIMENT_SYSTEM_PROMPT,
       prompt: body,
-      temperature: 0,
-      // 80 era pequeno demais e nunca tinha sido exercitado (o worker morria
-      // antes, na autenticação). `generateObject` com Anthropic usa modo
-      // FERRAMENTA: o JSON vai dentro de um tool_use, que custa bem mais que
-      // texto puro. Medido com mensagens reais desta instalação: 2 de 3
-      // paravam em `stop_reason: max_tokens` com o JSON cortado no meio —
-      // daí o "No object generated: response did not match schema", que
-      // parecia erro de esquema e era truncamento. Pico observado: 146 sem
-      // as descrições, 84 com elas. 256 dá folga sem virar cheque em branco.
-      maxOutputTokens: 256,
+      // Temperatura 0 e o teto vêm de `ajustarChamada`: modelo que recusa
+      // temperatura não a recebe, e o que raciocina ganha a reserva.
+      temperature: ajuste.temperature,
+      maxOutputTokens: ajuste.maxOutputTokens,
       abortSignal: abortController.signal,
     });
     const usage = generated.usage as

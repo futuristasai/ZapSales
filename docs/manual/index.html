@@ -3902,6 +3902,7 @@ table.tabela{width:100%;border-collapse:collapse;margin:16px 0 24px;font-size:.9
   <li><strong>Em branco:</strong> o agente usa o padrão do modelo de IA que você escolheu. A própria tela diz: <em>“Se você não entende o parâmetro, deixe em branco.”</em></li>
 </ul>
 <p>O campo se chama <span class="ui">Temperatura (0 a 1)</span> e aceita passos de 0,1. Fora da faixa, o formulário avisa “A temperatura vai de 0 a 1.”. O valor vale para as respostas do agente no WhatsApp e na aba <a href="#agente-teste-e-correcao">Teste</a>, e o que você define no agente tem prioridade sobre o padrão da organização.</p>
+<aside class="nota info"><strong>Nem todo modelo usa temperatura.</strong><p>Vários modelos mais novos decidem sozinhos a variação das respostas e não aceitam esse ajuste. Quando o modelo escolhido para o agente é um deles, aparece um aviso logo abaixo do campo: <em>“O modelo escolhido não usa este ajuste”</em>. O número que você digitou fica guardado e só passa a valer se você trocar para um modelo que aceite temperatura.</p></aside>
 <aside class="nota dica"><strong>Mude uma coisa de cada vez.</strong><p>O manual não tem uma medição que diga qual temperatura é “a melhor”: ela depende do modelo e do seu negócio. Se quiser mexer, altere o valor, publique uma versão e faça perguntas na aba <a href="#agente-teste-e-correcao">Teste</a> antes de deixar no ar.</p></aside>
 
 <h2 id="agente-perfil-e-modelos--criar">Passo a passo</h2>
@@ -9647,7 +9648,7 @@ table.tabela{width:100%;border-collapse:collapse;margin:16px 0 24px;font-size:.9
 <aside class="nota info"><strong>Atualizar pelo terminal continua valendo.</strong><p>O comando da instalação (<code>curl -fsSL https://zapinstalador.futuristas.app/obter.sh | sudo bash</code>) continua sendo uma forma de atualizar, e é como uma instalação antiga recebe o programa do servidor pela primeira vez. Veja <a href="#instalar-na-vps--atualizar">Instalar o ZapSales numa VPS › Atualizar</a>.</p></aside>
   </div>
 </article>
-    <footer class="rodape"><div class="rodape-marca"><svg class="simbolo" viewBox="0 0 216 216" aria-hidden="true"><use href="#lg-simbolo"/></svg><strong>ZapSales</strong><span>by</span><svg class="fut" viewBox="0 0 654 115" role="img" aria-label="Futuristas"><use href="#lg-futuristas" width="654" height="115"/></svg></div>Manual do ZapSales · gerado em 06 de dezembro de 2026 a partir do código na revisão <code>0382e9e5</code>. Os prints vêm de uma organização de demonstração, com dados fictícios.</footer>
+    <footer class="rodape"><div class="rodape-marca"><svg class="simbolo" viewBox="0 0 216 216" aria-hidden="true"><use href="#lg-simbolo"/></svg><strong>ZapSales</strong><span>by</span><svg class="fut" viewBox="0 0 654 115" role="img" aria-label="Futuristas"><use href="#lg-futuristas" width="654" height="115"/></svg></div>Manual do ZapSales · gerado em 06 de dezembro de 2026 a partir do código na revisão <code>b7e081c5</code>. Os prints vêm de uma organização de demonstração, com dados fictícios.</footer>
   </main>
   <aside class="nesta-pagina" id="toc-local" aria-label="Nesta página"></aside>
 </div>

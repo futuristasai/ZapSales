@@ -36,6 +36,8 @@ interface LinhaDeModelo {
   display_name: string;
   supports_tools: boolean;
   is_default_for_provider: boolean;
+  /** `ai_models.metadata` — a rota lê e NÃO devolve cru. */
+  metadata?: unknown;
 }
 
 /** O que o catálogo de `openai` devolve hoje, incluindo a linha do defeito. */
@@ -149,6 +151,62 @@ describe("GET /api/v1/ai/providers/:provider/models — o que o agente pode esco
     // Lista vazia é o estado em que o `ModelPicker` cai no campo de texto —
     // melhor do que oferecer um modelo que não conversa.
     expect(corpo.data.models).toEqual([]);
+  });
+
+  it("diz se o modelo usa temperatura, e não devolve o metadata cru", async () => {
+    // É o que faz o editor avisar que o ajuste não vale para o modelo escolhido.
+    const capacidades = (sampling: string) => ({
+      capabilities: {
+        v: 1,
+        reasoning: null,
+        sampling,
+        max_output_tokens: 128000,
+        forced_tool_choice: true,
+      },
+      interno: "não é para a tela",
+    });
+    const base = { provider: "openai", supports_tools: true, is_default_for_provider: false };
+    vi.mocked(createClient).mockResolvedValue(
+      stubDoBanco([
+        {
+          ...base,
+          id: "a",
+          model_id: "gpt-6.2-sol",
+          display_name: "GPT-6.2 Sol",
+          metadata: capacidades("rejected"),
+        },
+        {
+          ...base,
+          id: "b",
+          model_id: "gpt-4o",
+          display_name: "GPT-4o",
+          metadata: capacidades("accepted"),
+        },
+        { ...base, id: "c", model_id: "antigo", display_name: "Antigo", metadata: {} },
+        {
+          ...base,
+          id: "d",
+          model_id: "outra-forma",
+          display_name: "Outra",
+          metadata: { capabilities: { v: 9 } },
+        },
+      ]) as unknown as Awaited<ReturnType<typeof createClient>>,
+    );
+
+    const res = await listar();
+    const corpo = (await res.json()) as {
+      data: { models: Array<{ model_id: string; sampling: string | null }> };
+    };
+
+    expect(corpo.data.models.map((m) => [m.model_id, m.sampling])).toEqual([
+      ["gpt-6.2-sol", "rejected"],
+      ["gpt-4o", "accepted"],
+      // Linha sem particularidades, ou em outra forma: `null` é "não sei".
+      ["antigo", null],
+      ["outra-forma", null],
+    ]);
+    expect(JSON.stringify(corpo)).not.toContain("metadata");
+    expect(JSON.stringify(corpo)).not.toContain("não é para a tela");
   });
 
   it("provedor que a lista não conhece continua 404", async () => {
