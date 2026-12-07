@@ -1780,6 +1780,7 @@ export const DICIONARIO: Traducoes = {
   "O que ele persegue na conversa": { es: "Qué busca lograr en la conversación" },
   "Perfil do agente": { es: "Perfil del agente" },
   "Perfil:": { es: "Perfil:" },
+  "O modelo escolhido não usa este ajuste: ele decide sozinho a variação das respostas. O valor fica guardado e só passa a valer se você trocar para um modelo que aceite temperatura.": { es: "El modelo elegido no usa este ajuste: decide por su cuenta la variación de las respuestas. El valor queda guardado y solo empieza a valer si cambia a un modelo que acepte temperatura." },
   "Perto de 0, as respostas ficam mais previsíveis; perto de 1, mais variadas. Se você não entende o parâmetro, deixe em branco.": { es: "Cerca de 0, las respuestas son más predecibles; cerca de 1, más variadas. Si no entiendes el parámetro, déjalo en blanco." },
   "Pode ter até": { es: "Puede tener hasta" },
   "Preencha o que quiser — tudo é opcional. O que você escrever aqui é combinado com as instruções livres, e você pode ver o resultado no fim.": { es: "Completa lo que quieras: todo es opcional. Lo que escribas aquí se combina con las instrucciones libres, y puedes ver el resultado al final." },

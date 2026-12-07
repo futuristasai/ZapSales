@@ -20,6 +20,8 @@ import { generateText, stepCountIs, type ModelMessage, type ToolSet } from 'ai';
 import type pg from 'pg';
 import { z } from 'zod';
 
+import { ajustarChamada } from '@/lib/ai/catalogo/ajustes-da-chamada';
+import { particularidadesPeloBanco } from '@/lib/ai/catalogo/particularidades-do-modelo';
 import { PONTO_POR_ID } from '@/lib/ai/pontos/registro';
 import { idiomaPeloPool, preencher } from '@/lib/i18n/aviso-no-idioma';
 import { traduzir } from '@/lib/i18n/dicionario';
@@ -42,7 +44,12 @@ import { somarUsoDoTurno } from './uso-do-turno';
 import { costCents } from './pricing';
 import { custoPeloCatalogo } from './custo-pelo-catalogo';
 import { chaveDeOrcamentoDaInstalacao } from '../../../instalacao/comportamento';
-import { createDefaultRegistry, type ProviderRegistry } from './providers';
+import {
+  createDefaultRegistry,
+  esforcoDeRaciocinioOpenAI,
+  esforcoOpenAIParaOModelo,
+  type ProviderRegistry,
+} from './providers';
 import { buildStablePrefix } from './stable-prefix';
 import {
   degrauDoEnderecoProprio,
@@ -580,10 +587,45 @@ export function cacheDaCauda(
   return { providerOptions: { anthropic: { cacheControl: { type: 'ephemeral', ttl: '5m' } } } };
 }
 
-export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunModelCallInput, deps: RunModelCallDeps = {}) {
+/**
+ * O nível de raciocínio que ESTA chamada manda ao modelo, quando manda — o que
+ * o knob da instalação vai injetar no corpo. É a mesma conta da fábrica
+ * (`./providers`), repetida aqui só para a reserva de tokens saber se o modelo
+ * vai gastar teto raciocinando. Knob com grafia errada não chega aqui: o boot do
+ * worker recusa; se chegasse, a fábrica é quem diz o erro — aqui vale "não sei".
+ */
+function esforcoInjetadoNaChamada(
+  provider: string,
+  model: string,
+  cfg: LlmEdgeConfig,
+  particularidades: Awaited<ReturnType<typeof particularidadesPeloBanco>>,
+): string | null {
+  if (provider === 'deepseek') return cfg.deepseekThinking === 'disabled' ? 'none' : null;
+  if (provider !== 'openai') return null;
+  try {
+    const knob = esforcoDeRaciocinioOpenAI();
+    return knob === null ? null : esforcoOpenAIParaOModelo(knob, model, particularidades);
+  } catch {
+    return null;
+  }
+}
+
+export async function runModelCall(
+  db: pg.Pool,
+  cfg: LlmEdgeConfig,
+  input: RunModelCallInput,
+  deps: RunModelCallDeps = {},
+) {
   // O knob do raciocínio da DeepSeek entra pela fábrica: `deepseekThinking` só é
   // lido pela fábrica `deepseek`, então os outros provedores não têm como mudar.
-  const registry = deps.registry ?? createDefaultRegistry({ deepseekThinking: cfg.deepseekThinking });
+  // O leitor de particularidades entra pela fábrica pelo mesmo motivo: é ela que
+  // injeta o nível de raciocínio, e o nível aceito depende do modelo.
+  const registry =
+    deps.registry ??
+    createDefaultRegistry({
+      deepseekThinking: cfg.deepseekThinking,
+      particularidades: (provider, modelId) => particularidadesPeloBanco(db, provider, modelId),
+    });
   const purpose = input.purpose ?? 'agent_turn';
 
   // A config da org é lida ANTES da decisão porque o resolvedor precisa dela
@@ -719,6 +761,26 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     ...(deps.log ? { log: deps.log } : {}),
   });
 
+  // ═══ O QUE ESTE MODELO ACEITA ═══
+  //
+  // Lido do catálogo (`ai_models.metadata.capabilities`), que se atualiza todo
+  // dia e conhece um modelo novo antes do SDK empacotado na imagem. Sem linha no
+  // catálogo o ajuste não mexe em nada: a chamada sai como sempre saiu. A regra
+  // inteira é pura e mora em `lib/ai/catalogo/ajustes-da-chamada.ts`.
+  //
+  // Fica DEPOIS do teto de orçamento pela mesma razão do resto: chamada recusada
+  // não paga consulta nenhuma.
+  const particularidades = await particularidadesPeloBanco(db, config.provider, model);
+  const ajuste = ajustarChamada({
+    particularidades,
+    temperature,
+    topP,
+    topK,
+    tetoDaOrganizacao: maxOutputTokens,
+    tetoDoChamador: input.maxOutputTokens,
+    esforcoInjetado: esforcoInjetadoNaChamada(config.provider, model, cfg, particularidades),
+  });
+
   // Disciplina de cache: o prefixo estável org-wide (system do playbook + tools
   // em ordem determinística) ganha os breakpoints AQUI, no seam — call sites
   // passam system/tools crus. Tudo por-lead vive em input.messages, DEPOIS do
@@ -753,12 +815,10 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
           : input.pararQuando === undefined
             ? stepCountIs(input.maxSteps)
             : [stepCountIs(input.maxSteps), input.pararQuando],
-      temperature,
-      topP,
-      topK,
-      maxOutputTokens: input.maxOutputTokens === undefined
-        ? maxOutputTokens
-        : Math.min(maxOutputTokens ?? Infinity, input.maxOutputTokens),
+      temperature: ajuste.temperature,
+      topP: ajuste.topP,
+      topK: ajuste.topK,
+      maxOutputTokens: ajuste.maxOutputTokens,
       ...cacheDaCauda(config.provider, input.maxSteps),
     });
   } catch (err) {
@@ -855,6 +915,10 @@ export async function runModelCall(db: pg.Pool, cfg: LlmEdgeConfig, input: RunMo
     ...usage,
     cost_cents: cost,
     latency_ms: latencyMs,
+    // O que foi mudado na chamada por causa do modelo (amostragem retirada,
+    // teto ajustado). Só aparece quando houve mudança: é a resposta a "por que
+    // a temperatura que eu configurei não está valendo".
+    ...(ajuste.mudancas.length > 0 ? { ajustes_ao_modelo: ajuste.mudancas } : {}),
   });
   for (const aviso of decisao.avisos) {
     deps.log?.warn('llm: configuração do ponto tem incoerência', {

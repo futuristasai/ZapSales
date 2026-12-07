@@ -9,6 +9,8 @@ import { createOpenAI } from '@ai-sdk/openai';
 import type { LanguageModel } from 'ai';
 import { MockLanguageModelV3 } from 'ai/test';
 
+import { esforcoParaOModelo } from '@/lib/ai/catalogo/ajustes-da-chamada';
+import type { Particularidades } from '@/lib/ai/catalogo/particularidades';
 import { fetchParaDestinoDaOrganizacao } from '@/lib/automation/destinos-internos-autorizados';
 
 import { allowlistedFetch, buildAllowlist } from '../egress';
@@ -28,6 +30,12 @@ export type ProviderRegistry = Record<
   string,
   (apiKey: string, modelId: string, baseUrl?: string) => LanguageModel
 >;
+
+/** Lê o que um modelo aceita e recusa; `null` = não sei. */
+export type LeitorDeParticularidades = (
+  provider: string,
+  modelId: string,
+) => Promise<Particularidades | null>;
 
 /**
  * Endpoint canônico do provider Anthropic (baseURL default do @ai-sdk/anthropic). NÃO é
@@ -164,9 +172,12 @@ function comRaciocinioDesligado(inner: typeof fetch): typeof fetch {
  * (`comRaciocinioDesligado`), só que com o valor escolhido pelo operador.
  *
  * ⚠️ Só vale para o provider `openai` (endpoint oficial, Responses API) e só
- * em modelo que raciocina (`modeloOpenAIRaciocina`): modelo SEM raciocínio
- * recusa o campo — medido: `gpt-4.1-nano` + `reasoning.effort` → 400
- * "Unsupported parameter". A grafia é validada no boot do worker
+ * em modelo que raciocina: modelo SEM raciocínio recusa o campo — medido:
+ * `gpt-4.1-nano` + `reasoning.effort` → 400 "Unsupported parameter". E o valor
+ * é UM para a instalação inteira, enquanto cada modelo aceita um conjunto
+ * diferente de níveis (`none` no `gpt-6.2-sol` é 400): quem decide o que vai
+ * para cada modelo é `esforcoOpenAIParaOModelo`, pelo catálogo quando ele
+ * conhece o modelo e pelo nome quando não. A grafia é validada no boot do worker
  * (`lib/agent-engine/env.ts`, pela mesma função abaixo): errada, o worker não
  * sobe e diz qual variável corrigir, em vez de falhar a cada turno.
  */
@@ -193,12 +204,40 @@ export function modeloOpenAIRaciocina(modelId: string): boolean {
   return /^(o\d|gpt-5|gpt-6)/.test(id) && !id.includes('chat');
 }
 
-/** Injeta `reasoning.effort` no corpo, preservando o resto de `reasoning` e da chamada. */
-function comEsforcoDeRaciocinio(inner: typeof fetch, esforco: EsforcoDeRaciocinioOpenAI): typeof fetch {
-  return (input, init) => {
+/**
+ * O nível de raciocínio que o knob manda para ESTE modelo — ou `null`, para não
+ * mandar nada.
+ *
+ * O knob é um valor só para a instalação inteira, e cada modelo aceita um
+ * conjunto diferente de níveis: `none` no `gpt-6.2-sol` (que não desliga o
+ * raciocínio) é erro 400 em todo turno. Com as particularidades do catálogo o
+ * nível vira o aceito mais próximo (`esforcoParaOModelo`); sem elas vale a regra
+ * de sempre, pelo nome do modelo.
+ */
+export function esforcoOpenAIParaOModelo(
+  pedido: EsforcoDeRaciocinioOpenAI,
+  modelId: string,
+  particularidades: Particularidades | null,
+): string | null {
+  if (particularidades === null) return modeloOpenAIRaciocina(modelId) ? pedido : null;
+  return esforcoParaOModelo(pedido, particularidades);
+}
+
+/**
+ * Injeta `reasoning.effort` no corpo, preservando o resto de `reasoning` e da
+ * chamada. O nível é resolvido NA HORA do envio (`resolver`), porque depende do
+ * catálogo, que é lido do banco; `null` deixa o corpo intacto.
+ */
+function comEsforcoDeRaciocinio(
+  inner: typeof fetch,
+  resolver: () => Promise<string | null>,
+): typeof fetch {
+  return async (input, init) => {
     const corpo = init?.body;
     if (typeof corpo === 'string') {
       try {
+        const esforco = await resolver();
+        if (esforco === null) return inner(input, init);
         const json = JSON.parse(corpo) as Record<string, unknown>;
         const bruto = json['reasoning'];
         const reasoning = bruto !== null && typeof bruto === 'object' ? (bruto as Record<string, unknown>) : {};
@@ -231,6 +270,13 @@ export function createDefaultRegistry(opts?: {
   deepseekThinking?: RaciocinioDeepseek;
   /** Knob OPENAI_REASONING_EFFORT; ausente = lido do ambiente. `null` = não injeta. */
   openaiReasoningEffort?: EsforcoDeRaciocinioOpenAI | null;
+  /**
+   * Como ler o que o modelo aceita (`ai_models.metadata.capabilities`). Quem tem
+   * banco à mão passa o leitor de `lib/ai/catalogo/particularidades-do-modelo`;
+   * sem ele o knob de raciocínio segue a regra pelo nome do modelo. Uma falha do
+   * leitor é tratada como "não sei".
+   */
+  particularidades?: LeitorDeParticularidades;
 }): ProviderRegistry {
   const extra = opts?.allowedHosts ?? [];
   const esforcoOpenAI =
@@ -249,10 +295,16 @@ export function createDefaultRegistry(opts?: {
       createAnthropic({ apiKey, fetch: contain(ANTHROPIC_ENDPOINT) })(modelId),
     openai: (apiKey, modelId) => {
       const contido = contain(OPENAI_ENDPOINT);
-      const fetchFinal =
-        esforcoOpenAI && modeloOpenAIRaciocina(modelId)
-          ? comEsforcoDeRaciocinio(contido, esforcoOpenAI)
-          : contido;
+      const leitor = opts?.particularidades;
+      const fetchFinal = esforcoOpenAI
+        ? comEsforcoDeRaciocinio(contido, async () =>
+            esforcoOpenAIParaOModelo(
+              esforcoOpenAI,
+              modelId,
+              leitor ? await leitor('openai', modelId).catch(() => null) : null,
+            ),
+          )
+        : contido;
       return createOpenAI({ apiKey, fetch: fetchFinal })(modelId);
     },
     google: (apiKey, modelId) =>

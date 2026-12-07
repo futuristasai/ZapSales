@@ -40,6 +40,14 @@ export interface ModeloResolvido {
   /** Para o log: qual modelo e de onde veio a decisão. */
   modelId: string;
   origem: "binding" | "credencial_da_organizacao" | "padrao";
+  /**
+   * O par (provedor, id) como o CATÁLOGO o guarda (`ai_models`), quando este
+   * resolvedor sabe qual é: é por ele que se lê o que o modelo aceita
+   * (`lib/ai/catalogo/particularidades-do-modelo`). Ausente nos degraus em que o
+   * provedor é decidido por dentro de `resolveLanguageModel` — ali quem chama
+   * trata como "não sei" e manda a chamada como sempre mandou.
+   */
+  noCatalogo?: { provider: string; modelId: string };
 }
 
 /**
@@ -91,7 +99,12 @@ export async function resolverModeloDoPonto(
       if (model !== null) {
         // `modelId` continua sendo o id CANÔNICO, não o traduzido: é ele que
         // casa com o catálogo de preço no log de custo.
-        return { model, modelId: String(padrao), origem: "credencial_da_organizacao" };
+        return {
+          model,
+          modelId: String(padrao),
+          origem: "credencial_da_organizacao",
+          noCatalogo: { provider: daOrg.provider, modelId: idNoProvider },
+        };
       }
     }
     // Sem credencial cadastrada sobra a chave da INSTALAÇÃO, e quem diz de QUEM
@@ -132,7 +145,12 @@ export async function resolverModeloDoPonto(
     return fallback === null ? null : { model: fallback, modelId: String(padrao), origem: "padrao" };
   }
 
-  return { model, modelId: binding.model_id, origem: "binding" };
+  return {
+    model,
+    modelId: binding.model_id,
+    origem: "binding",
+    noCatalogo: { provider: binding.provider, modelId: binding.model_id },
+  };
 }
 
 interface LinhaBinding {

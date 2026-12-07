@@ -8,6 +8,7 @@ import { generateText } from "ai";
 import type pg from "pg";
 
 import { extractPdfText } from "@/lib/ai/rag/extractors/pdf";
+import { particularidadesComLeitura } from "@/lib/ai/catalogo/particularidades-do-modelo";
 import { visaoEmVigor } from "@/lib/ai/pontos/capacidade-em-vigor";
 import { resolveOrgLlmConfig, type LlmEdgeConfig } from "@/lib/agent-engine/edge/llm/credentials";
 import { createDefaultRegistry } from "@/lib/agent-engine/edge/llm/providers";
@@ -515,7 +516,19 @@ function buildDeriveDeps(
   /** Recebe o gasto de cada descrição de imagem (#271). */
   aoGastar?: (medida: MedidaDeMidia) => void,
 ): DeriveDeps {
-  const registry = createDefaultRegistry();
+  // O leitor do que o modelo aceita entra na fábrica: é ela que injeta o nível
+  // de raciocínio da OpenAI, e o nível aceito muda de modelo para modelo.
+  const registry = createDefaultRegistry({
+    particularidades: (provider, modelId) =>
+      particularidadesComLeitura(provider, modelId, () =>
+        admin
+          .from("ai_models")
+          .select("metadata")
+          .eq("provider", provider)
+          .eq("model_id", modelId)
+          .maybeSingle(),
+      ),
+  });
   // Thunk, não consulta: nada vai ao banco até a visão ser de fato perguntada,
   // e num provedor direto `visaoEmVigor` nem pergunta.
   //

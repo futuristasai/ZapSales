@@ -9750,6 +9750,7 @@
   "O que ele persegue na conversa": "What it pursues in the conversation",
   "Perfil do agente": "Agent profile",
   "Perfil:": "Profile:",
+  "O modelo escolhido não usa este ajuste: ele decide sozinho a variação das respostas. O valor fica guardado e só passa a valer se você trocar para um modelo que aceite temperatura.": "The selected model does not use this setting: it decides on its own how varied the replies are. The value is kept and only takes effect if you switch to a model that accepts temperature.",
   "Perto de 0, as respostas ficam mais previsíveis; perto de 1, mais variadas. Se você não entende o parâmetro, deixe em branco.": "Near 0, replies are more predictable; near 1, more varied. If you don't understand the parameter, leave it blank.",
   "Pode ter até": "Can have up to",
   "Preencha o que quiser — tudo é opcional. O que você escrever aqui é combinado com as instruções livres, e você pode ver o resultado no fim.": "Fill in whatever you like — everything is optional. What you write here is combined with the free-form instructions, and you can see the result at the end.",

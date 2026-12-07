@@ -14,6 +14,7 @@ import { generateText, type LanguageModel } from "ai";
 import {
   createDefaultRegistry,
   esforcoDeRaciocinioOpenAI,
+  esforcoOpenAIParaOModelo,
   modeloOpenAIRaciocina,
 } from "@/lib/agent-engine/edge/llm/providers";
 
@@ -74,6 +75,102 @@ describe("knob desligado ou fora do escopo: nada é injetado", () => {
     const { corpos } = interceptarSaida();
     await disparar(createDefaultRegistry({ openaiReasoningEffort: "none" })["deepseek"]!("sk-de-teste", "deepseek-flash"));
     expect(corpos[0]?.reasoning).toBeUndefined();
+  });
+});
+
+describe("o nível vira o que o MODELO aceita, quando o catálogo o conhece", () => {
+  // As particularidades são as gravadas em produção em 06/12/2026.
+  const P = (
+    reasoning: { mandatory: boolean; efforts: string[]; default: string | null } | null,
+  ) => ({
+    v: 1 as const,
+    reasoning,
+    sampling: "rejected" as const,
+    max_output_tokens: 128000,
+    forced_tool_choice: true,
+  });
+  const GPT_62_SOL = P({
+    mandatory: true,
+    efforts: ["max", "xhigh", "high", "medium", "low"],
+    default: "medium",
+  });
+  const GPT_56_TERRA = P({
+    mandatory: false,
+    efforts: ["max", "xhigh", "high", "medium", "low", "none"],
+    default: "medium",
+  });
+
+  it("`none` num modelo que não desliga o raciocínio sai como o menor nível aceito", async () => {
+    // O caso que deixava o agente mudo: o knob da instalação em `none` e o
+    // agente no gpt-6.2-sol devolviam erro 400 em todo turno.
+    const { corpos } = interceptarSaida();
+    const registry = createDefaultRegistry({
+      openaiReasoningEffort: "none",
+      particularidades: async () => GPT_62_SOL,
+    });
+    await disparar(registry["openai"]!("sk-de-teste", "gpt-6.2-sol"));
+    expect(corpos[0]?.reasoning).toMatchObject({ effort: "low" });
+  });
+
+  it("o leitor é perguntado pelo par (provedor, modelo) da chamada", async () => {
+    interceptarSaida();
+    const leitor = vi.fn(async () => GPT_56_TERRA);
+    const registry = createDefaultRegistry({
+      openaiReasoningEffort: "none",
+      particularidades: leitor,
+    });
+    await disparar(registry["openai"]!("sk-de-teste", "gpt-5.6-terra"));
+    expect(leitor).toHaveBeenCalledWith("openai", "gpt-5.6-terra");
+  });
+
+  it("modelo que aceita o nível recebe o nível pedido", async () => {
+    const { corpos } = interceptarSaida();
+    const registry = createDefaultRegistry({
+      openaiReasoningEffort: "none",
+      particularidades: async () => GPT_56_TERRA,
+    });
+    await disparar(registry["openai"]!("sk-de-teste", "gpt-5.6-terra"));
+    expect(corpos[0]?.reasoning).toMatchObject({ effort: "none" });
+  });
+
+  it("o catálogo vence o nome: modelo que ele diz não raciocinar não recebe o campo", async () => {
+    const { corpos } = interceptarSaida();
+    const registry = createDefaultRegistry({
+      openaiReasoningEffort: "none",
+      particularidades: async () => P(null),
+    });
+    await disparar(registry["openai"]!("sk-de-teste", "gpt-6-luna"));
+    expect(corpos[0]?.reasoning).toBeUndefined();
+  });
+
+  it("modelo fora do catálogo segue a regra pelo nome, como antes", async () => {
+    const { corpos } = interceptarSaida();
+    const registry = createDefaultRegistry({
+      openaiReasoningEffort: "none",
+      particularidades: async () => null,
+    });
+    await disparar(registry["openai"]!("sk-de-teste", "gpt-6-luna"));
+    await disparar(registry["openai"]!("sk-de-teste", "gpt-4.1-nano"));
+    expect(corpos[0]?.reasoning).toMatchObject({ effort: "none" });
+    expect(corpos[1]?.reasoning).toBeUndefined();
+  });
+
+  it("leitor que falha é tratado como não sei: a chamada sai pela regra do nome", async () => {
+    const { corpos } = interceptarSaida();
+    const registry = createDefaultRegistry({
+      openaiReasoningEffort: "low",
+      particularidades: async () => {
+        throw new Error("banco fora do ar");
+      },
+    });
+    await disparar(registry["openai"]!("sk-de-teste", "gpt-6-luna"));
+    expect(corpos[0]?.reasoning).toMatchObject({ effort: "low" });
+  });
+
+  it("a conta é a mesma para quem reserva tokens (esforcoOpenAIParaOModelo)", () => {
+    expect(esforcoOpenAIParaOModelo("none", "gpt-6.2-sol", GPT_62_SOL)).toBe("low");
+    expect(esforcoOpenAIParaOModelo("none", "gpt-6.2-sol", null)).toBe("none");
+    expect(esforcoOpenAIParaOModelo("none", "gpt-4.1-nano", null)).toBeNull();
   });
 });
 
