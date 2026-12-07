@@ -64,6 +64,7 @@ const SEM_FILTRO: Record<string, string> = {
   "contact-proposals-watcher": "só expira propostas de dado vencidas; escrita interna",
   "data-retention": "retenção e expurgo: obrigação, nunca bloqueada (spec §1.3)",
   "followup-sem-agente": "só abre aviso na Central sobre fluxo sem agente; sem custo nem saída",
+  "modelo-saindo-do-ar": "só abre e fecha aviso na Central sobre o modelo de IA em uso; sem custo nem saída",
   "handoff-devolucao":
     "devolve a conversa à IA; a IA só fala por evento, barrado pelo gate e pelo dispatcher",
   "lead-date-field-due":

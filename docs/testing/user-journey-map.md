@@ -546,6 +546,10 @@ diálogo e é asserida na spec.
 | J31.10 | O mesmo fluxo depois de ligado no agente | o aviso é FECHADO pelo próprio cron, sem ninguém tocar nele | **PASS (unit)** |
 | J31.11 | Fluxo manual ou de webhook sem agente | nenhum aviso — eles funcionam sem agente, e o alarme seria falso | **PASS (unit)** |
 | J31.12 | Rodada do cron que não mudou nada | não audita (CLAUDE.md §Audit log) | **PASS (unit)** |
+| J31.13 | Modelo padrão com data de saída em poucos dias (#385, entrega 4) | a Central abre um aviso com o nome do modelo e a data; Provedores de IA mostra o mesmo alerta no cartão «Modelo padrão» | **e2e** — `tests/e2e/modelo-saindo-avisa-na-central.spec.ts` |
+| J31.14 | O modelo padrão é trocado pela tela | o alerta some de Provedores de IA e o aviso é FECHADO pelo cron na rodada seguinte | **e2e** — mesma spec |
+| J31.15 | Agente publicado num modelo com data de saída ou fora da lista | um aviso por agente, que leva ao agente; não repete o que já foi avisado nem o que foi resolvido à mão | **PASS (unit)** — `app/api/v1/cron/modelo-saindo-do-ar/route.test.ts`; tela **NÃO MEDIDA** |
+| J31.16 | Editor do agente com o modelo salvo aposentado | o campo Modelo mostra o nome com "saiu do ar" e o aviso pede a troca, em vez de abrir em branco | **PASS (unit)** — `tests/unit/seletor-avisa-modelo-saindo-do-ar.test.tsx` |
 
 ---
 

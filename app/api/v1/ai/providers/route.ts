@@ -36,6 +36,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { lerEmPaginas } from "@/lib/supabase/ler-em-paginas";
 import { traduzir } from "@/lib/i18n/dicionario";
+import { preencher } from "@/lib/i18n/aviso-no-idioma";
+import {
+  dataDaSaida,
+  idNoCatalogo,
+  saidaDoModelo,
+  type SaidaDoModelo,
+} from "@/lib/ai/catalogo/saida-do-modelo";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +55,10 @@ interface ModeloDoCatalogo {
   input_price_per_million_cents: number | null;
   output_price_per_million_cents: number | null;
   context_window: number | null;
+  /** Saiu da lista do provedor. Ausente no dublê/clone antigo = vivo. */
+  deprecated_at?: string | null;
+  /** A data que o provedor anunciou para desligar o modelo. */
+  retires_at?: string | null;
 }
 
 export async function GET(): Promise<Response> {
@@ -72,14 +83,16 @@ export async function GET(): Promise<Response> {
     // lista da Requesty ele passou de 1.200 modelos vivos; a leitura direta
     // parava em 1000, e como a ordem começa pelo provedor, quem sumia da tela
     // era o fim do alfabeto: a própria Requesty.
+    //
+    // Os aposentados vêm juntos e são separados em memória logo abaixo: é com
+    // eles que a tela diz "o modelo em uso saiu da lista" (#385, entrega 4).
     lerEmPaginas<ModeloDoCatalogo>((de, ate) =>
       db
         .from("ai_models")
         .select(
-          "provider, model_id, display_name, supports_tools, supports_vision, input_price_per_million_cents, output_price_per_million_cents, context_window",
+          "provider, model_id, display_name, supports_tools, supports_vision, input_price_per_million_cents, output_price_per_million_cents, context_window, deprecated_at, retires_at",
           { count: "exact" },
         )
-        .is("deprecated_at", null)
         .order("provider")
         .order("display_name")
         .order("model_id")
@@ -119,7 +132,42 @@ export async function GET(): Promise<Response> {
   // coluna — a mesma que discordava do motor. Reconciliar aqui, uma vez, é o
   // que faz a lista, o aviso do binding e o motor darem a MESMA resposta.
   // Ver `lib/ai/pontos/capacidade-em-vigor.ts`.
-  const modelos = modelosRes.data.map((m) => ({
+  //
+  // Só os VIVOS vão para os seletores (`== null`: linha sem a coluna é viva).
+  const agora = new Date();
+  const saidaPorModelo = new Map<
+    string,
+    { saida: Exclude<SaidaDoModelo, { situacao: "em_dia" }>; nome: string }
+  >();
+  for (const m of modelosRes.data) {
+    const saida = saidaDoModelo({ deprecated_at: m.deprecated_at ?? null, retires_at: m.retires_at }, agora);
+    if (saida.situacao !== "em_dia") {
+      saidaPorModelo.set(`${m.provider}|${m.model_id}`, { saida, nome: m.display_name });
+    }
+  }
+  /**
+   * O aviso de que o modelo em uso tem data para sair, ou já saiu da lista.
+   * `null` quando está em dia — ou quando o catálogo não o conhece, que aqui
+   * quer dizer "não sei", nunca "está tudo bem".
+   */
+  const avisoDeSaida = (provider: string, modelId: string | null): string | null => {
+    if (!modelId) return null;
+    const achado = saidaPorModelo.get(`${provider}|${idNoCatalogo(provider, modelId)}`);
+    if (!achado) return null;
+    return achado.saida.situacao === "com_data"
+      ? preencher(t("O modelo em uso ({modelo}) sai do ar em {data}. Escolha outro antes disso."), {
+          modelo: achado.nome,
+          data: dataDaSaida(achado.saida.saiEm, authz.user.idioma),
+        })
+      : preencher(
+          t(
+            "O modelo em uso ({modelo}) saiu da lista do provedor e pode parar de responder a qualquer momento. Escolha outro.",
+          ),
+          { modelo: achado.nome },
+        );
+  };
+
+  const modelos = modelosRes.data.filter((m) => m.deprecated_at == null).map((m) => ({
     ...m,
     supports_vision: enxergaImagem({
       provider: m.provider,
@@ -156,6 +204,13 @@ export async function GET(): Promise<Response> {
     });
     const chave = `${decisao.provider}|${decisao.modelId ?? ""}`;
     const capacidade = capacidadePorModelo.get(chave);
+    // Quem herda o padrão não repete o aviso: ele aparece UMA vez, no cartão
+    // «Modelo padrão», que é onde se troca. E o ponto fixo do produto não tem
+    // seletor — avisar ali seria pedir uma ação que a tela não oferece.
+    const saida =
+      decisao.origem === "padrao_da_organizacao" || decisao.origem === "fixo_do_produto"
+        ? null
+        : avisoDeSaida(decisao.provider, decisao.modelId);
     return {
       id: ponto.id,
       rotulo: ponto.rotulo,
@@ -196,6 +251,7 @@ export async function GET(): Promise<Response> {
       },
       avisos: [
         ...decisao.avisos,
+        ...(saida ? [saida] : []),
         // O aviso de capacidade é recalculado aqui porque só o servidor tem o
         // catálogo; o resolvedor puro não consulta banco.
         ...(capacidade && ponto.exige.tools === true && !capacidade.supports_tools
@@ -214,7 +270,10 @@ export async function GET(): Promise<Response> {
     // instalação nova, 24 dos 25. Ele já era usado aqui para resolver cada
     // ponto; o que faltava era CHEGAR À TELA, e sem isso não havia como
     // mostrá-lo nem trocá-lo (invariante 6: toda configuração tem superfície).
-    padrao: padraoDaOrganizacao,
+    padrao: {
+      ...padraoDaOrganizacao,
+      aviso: avisoDeSaida(padraoDaOrganizacao.provider, padraoDaOrganizacao.defaultModel),
+    },
     provedores: PROVEDORES,
     // Só chave de quem CONVERSA. A do Jev contada aqui apagaria o aviso "você
     // ainda não cadastrou nenhuma chave" com a empresa sem IA para atender, e

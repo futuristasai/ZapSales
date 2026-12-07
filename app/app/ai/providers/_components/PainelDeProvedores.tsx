@@ -110,7 +110,8 @@ interface Dados {
   /** Há chave de IA no `.env` da instalação (`lerAmbiente`). */
   instalacaoTemChave: boolean;
   modelos: Modelo[];
-  padrao: { provider: string; defaultModel: string | null };
+  /** `aviso`: o padrão gravado tem data para sair do ar, ou já saiu da lista (já no idioma de quem lê). */
+  padrao: { provider: string; defaultModel: string | null; aviso?: string | null };
   podeEditar: boolean;
 }
 
@@ -487,6 +488,15 @@ function CartaoDoPadrao({
           </Button>
         )}
       </div>
+
+      {dados.padrao.aviso ? (
+        <p
+          className="mt-3 rounded-md bg-warning-bg p-2 text-xs text-warning-fg"
+          data-testid="padrao-saindo-do-ar"
+        >
+          {dados.padrao.aviso}
+        </p>
+      ) : null}
 
       {especialistas.length > 0 && (
         <p className="mt-3 text-xs text-muted-foreground" data-testid="padrao-especialistas">

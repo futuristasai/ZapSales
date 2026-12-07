@@ -166,6 +166,51 @@ modelo escolhido não usa o ajuste. A informação vem da rota do seletor
 Ainda não usado: `forced_tool_choice`. Nenhuma chamada do produto obriga uma
 ferramenta hoje.
 
+## Aviso de modelo saindo do ar
+
+Aposentar uma linha a tira do seletor, mas **não troca o modelo de ninguém**: o
+agente já publicado nela segue chamando um identificador que o provedor vai
+recusar. Três superfícies avisam, todas pela mesma regra
+(`lib/ai/catalogo/saida-do-modelo.ts`):
+
+| Onde | Quando | O que aparece |
+|---|---|---|
+| **Central** (`agent_inbox_items`, kind `modelo_saindo_do_ar`) | o modelo já saiu da lista, ou sai em até 30 dias | um aviso por agente publicado (leva ao agente) e um pelo modelo padrão da organização (leva a Provedores de IA) |
+| **Seletor de modelo do agente** | o modelo escolhido tem data de saída — qualquer data — ou já saiu | a data ao lado do nome na lista, e um aviso abaixo do campo. O modelo salvo que saiu aparece travado, com o nome, em vez do campo em branco |
+| **Provedores de IA** | idem | aviso no cartão «Modelo padrão» e no cartão de cada ponto que tem modelo próprio |
+
+Quem abre e fecha o aviso da Central é o cron
+`app/api/v1/cron/modelo-saindo-do-ar`, diário, vinte minutos depois da
+sincronização. Ele lê só o banco — sai mesmo no dia em que a lista do provedor
+não respondeu. Três regras dele que não são óbvias:
+
+- **Fecha sozinho.** Modelo trocado, agente arquivado ou despublicado: o aviso é
+  resolvido na rodada seguinte, inclusive o que alguém marcou como visto.
+- **Não insiste.** O aviso nasce uma vez por situação, e a situação é o título
+  (agente, modelo e o que vai acontecer). Quem resolveu à mão não o recebe de
+  novo no dia seguinte; quando a situação muda — a data chegou, o agente foi
+  para outro modelo que também sai — o título muda e nasce um aviso novo.
+- **Não avisa no escuro.** Modelo fora do catálogo (provedor personalizado,
+  identificador digitado à mão) é "não sei", não alarme. E se qualquer leitura
+  da rodada falha, ela termina sem abrir nem fechar nada.
+
+`fora da lista` não quer dizer `parou de responder`: quem saiu por ausência
+prolongada pode ainda ser atendido pelo provedor. Por isso o texto diz "saiu da
+lista" e a gravidade só é `critical` quando a data anunciada venceu.
+
+Publicar uma versão num modelo aposentado continua recusado pelo banco
+(`fn_publish_ai_agent_version`, `model_not_found`); a tela agora diz isso em
+português em vez de mostrar o código.
+
+```bash
+# o que a rodada fez
+docker compose logs app --since 26h | grep modelo-saindo-do-ar
+
+# os avisos deste tipo, por situação
+psql "$SUPABASE_DB_URL" -c "select status, count(*) from public.agent_inbox_items
+  where kind = 'modelo_saindo_do_ar' group by 1;"
+```
+
 ## Fixar uma linha à mão
 
 Qualquer valor de `source` que não seja o da fonte nem `manual` tira a linha do

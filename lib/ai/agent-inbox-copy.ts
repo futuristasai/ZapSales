@@ -117,6 +117,10 @@ export const KIND_LABEL = {
   // Igual ao `title` que fn_reativar_organizacao grava: diz o que a pessoa tem
   // de FAZER agora — as conversas que chegaram durante a suspensão ficaram sem resposta.
   org_reativada: "A conta foi reativada — há conversas para revisar",
+  // Diz o que VAI acontecer com o atendimento, não o estado do catálogo: do lado
+  // de lá o agente pode ficar mudo. Qual agente, qual modelo e a data vão no
+  // título e no corpo, escritos pelo cron.
+  modelo_saindo_do_ar: "Um modelo de IA em uso está saindo do ar — troque antes que o agente pare",
   other: "Aviso do assistente",
 } as const satisfies Record<InboxKind, string>;
 

@@ -43,8 +43,9 @@
  *    fontes dos fabricantes assumem das linhas curadas são os FATOS — preço,
  *    capacidades, data de saída.
  *  - **não troca o modelo de nenhum agente.** Aposentar uma linha a tira do
- *    seletor; quem já a usa segue usando. (Avisar o dono desse agente é a
- *    entrega 4 da issue #385 — hoje não há aviso.)
+ *    seletor; quem já a usa segue usando. Quem avisa o dono desse agente é
+ *    outra rodada, `modelo-saindo-do-ar`, vinte minutos depois desta — separada
+ *    para o aviso sair mesmo no dia em que a lista do provedor não respondeu.
  *  - **não aceita resposta suspeita.** Origem devolvendo menos da metade do que
  *    já conhecíamos aborta a rodada — ver o piso de sanidade. Catálogo
  *    desatualizado é recuperável; catálogo esvaziado por um soluço de rede

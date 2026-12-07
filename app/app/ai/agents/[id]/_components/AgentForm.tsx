@@ -1157,7 +1157,15 @@ export function AgentForm(props: Props) {
     try {
       const res = await publishAgentAction(props.agent.id, props.draft.id);
       if (!res.ok) {
-        toast.error(`${t("Falha ao publicar:")} ${res.error}`);
+        // O banco recusa publicar num modelo que saiu da lista do provedor, e o
+        // código cru (`model_not_found`) não diz a ninguém o que fazer.
+        toast.error(
+          res.error === "model_not_found"
+            ? t(
+                "Não deu para publicar: o modelo escolhido não está mais na lista do provedor. Escolha outro modelo e publique de novo.",
+              )
+            : `${t("Falha ao publicar:")} ${res.error}`,
+        );
         return;
       }
       toast.success(`v${props.draft.version_number} ${t("publicada e ativa.")}`);

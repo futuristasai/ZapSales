@@ -169,6 +169,16 @@ export const POLITICAS_DE_AVISO = {
     orientacao: "A IA não respondeu nem vai responder sozinha às conversas que chegaram durante a suspensão. Abra Conversas e procure-as nas abas Fila e Automático.",
     geral: { papel: "agent", href: "/app/inbox", rotulo: "Abrir Conversas" },
   },
+  // Dois nascimentos (cron `modelo-saindo-do-ar`): com `ai_agent`, o botão leva ao
+  // agente, onde se troca o modelo e se publica; sem referência, o aviso é sobre o
+  // modelo padrão da organização e o botão leva a Provedores de IA. `manager` é a
+  // régua de leitura daquela tela — quem salva o padrão é o administrador, e a
+  // própria tela diz isso.
+  modelo_saindo_do_ar: {
+    refs: ["ai_agent"],
+    orientacao: "Escolha outro modelo e salve. No agente, publique a versão depois de trocar.",
+    geral: { papel: "manager", href: "/app/ai/providers", rotulo: "Revisar provedores de IA" },
+  },
   other: { refs: ["lead", "channel_session", "appointment", "ai_agent", "ai_provider_credential", "agent_case"], orientacao: "Confira a situação descrita neste aviso com a pessoa responsável." },
 } satisfies Record<InboxKind, Politica>;
 
