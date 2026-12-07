@@ -10366,6 +10366,11 @@ alter table public.agent_inbox_items
     -- cadastro criado ou alterado, opção de segurança afrouxada, ação executada sem
     -- aprovação. Sem referência: o destino é a tela das APIs.
     'external_api_notice',
+    -- (migration 0576, issue #385) Um agente publicado, ou o modelo padrão da organização,
+    -- está num modelo com data de saída próxima ou que já saiu da lista do provedor.
+    -- Um por agente (ref_kind 'ai_agent') e um sem referência para o padrão; o cron
+    -- `modelo-saindo-do-ar` abre e fecha.
+    'modelo_saindo_do_ar',
     'other'
   ));
 
@@ -50705,5 +50710,14 @@ update public.ai_models m
      select 1 from public.ai_models o
       where o.provider = 'requesty' and o.is_default_for_provider
    );
+
+-- ---- aviso de modelo saindo do ar (migration 0576) ----
+-- O kind `modelo_saindo_do_ar` entra na lista ÚNICA de `agent_inbox_items_kind_check`,
+-- lá em cima. Aqui só o índice da rodada diária, que lê todos os avisos deste kind
+-- (abertos, vistos e resolvidos) para não abrir duas vezes o mesmo. Não cria função,
+-- então pode ficar depois da VARREDURA anon.
+create index if not exists agent_inbox_items_modelo_saindo_do_ar_idx
+  on public.agent_inbox_items (organization_id, ref_id)
+  where kind = 'modelo_saindo_do_ar';
 
 notify pgrst, 'reload schema';

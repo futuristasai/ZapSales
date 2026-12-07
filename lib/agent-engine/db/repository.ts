@@ -125,6 +125,12 @@ export type InboxKind =
   // receberam mensagem enquanto ela estava parada. A IA não respondeu e não vai
   // responder sozinha, então quem abre o Inbox é uma pessoa. Nasce sem referência.
   | 'org_reativada'
+  // (migration 0576, issue #385) Um agente publicado — ou o modelo padrão da
+  // organização — está num modelo que o provedor vai desligar em até 30 dias ou
+  // que já saiu da lista. Um por agente (`ref_kind='ai_agent'`) e um sem
+  // referência para o padrão. Quem abre e quem FECHA é o cron
+  // `modelo-saindo-do-ar`: o aviso some sozinho quando o modelo é trocado.
+  | 'modelo_saindo_do_ar'
   | 'other';
 
 export interface InboxItemRow {

@@ -38,6 +38,10 @@ interface LinhaDeModelo {
   is_default_for_provider: boolean;
   /** `ai_models.metadata` — a rota lê e NÃO devolve cru. */
   metadata?: unknown;
+  /** Saiu da lista do provedor. */
+  deprecated_at?: string | null;
+  /** A data que o provedor anunciou para desligar o modelo. */
+  retires_at?: string | null;
 }
 
 /** O que o catálogo de `openai` devolve hoje, incluindo a linha do defeito. */
@@ -211,6 +215,62 @@ describe("GET /api/v1/ai/providers/:provider/models — o que o agente pode esco
     ]);
     expect(JSON.stringify(corpo)).not.toContain("metadata");
     expect(JSON.stringify(corpo)).not.toContain("não é para a tela");
+  });
+
+  it("devolve a data de saída de quem tem, e separa os aposentados da lista de escolha", async () => {
+    // #385, entrega 4. O seletor precisa das duas coisas: a data, para avisar de
+    // quem ainda pode ser escolhido; e os aposentados, para dar nome ao modelo
+    // SALVO que saiu da lista — antes o campo abria em branco.
+    const base = { provider: "openai", supports_tools: true, is_default_for_provider: false };
+    vi.mocked(createClient).mockResolvedValue(
+      stubDoBanco([
+        { ...base, id: "a", model_id: "gpt-6.2", display_name: "GPT-6.2", deprecated_at: null, retires_at: null },
+        {
+          ...base,
+          id: "b",
+          model_id: "gpt-5",
+          display_name: "GPT-5",
+          deprecated_at: null,
+          retires_at: "2026-12-11T00:00:00Z",
+        },
+        { ...base, id: "c", model_id: "gpt-4o", display_name: "GPT-4o", deprecated_at: "2026-11-01T04:15:00Z" },
+        // Aposentado e sem ferramenta: entra nos aposentados mesmo assim — um
+        // agente antigo pode estar salvo em qualquer modelo.
+        {
+          ...base,
+          supports_tools: false,
+          id: "d",
+          model_id: "ada",
+          display_name: "Ada",
+          deprecated_at: "2026-10-01T04:15:00Z",
+        },
+      ]) as unknown as Awaited<ReturnType<typeof createClient>>,
+    );
+
+    const res = await listar();
+    const corpo = (await res.json()) as {
+      data: {
+        models: Array<{ model_id: string; retires_at: string | null }>;
+        aposentados: Array<{ model_id: string; display_name: string }>;
+      };
+    };
+
+    // Aposentado NUNCA é oferecido para escolha.
+    expect(corpo.data.models.map((m) => [m.model_id, m.retires_at])).toEqual([
+      ["gpt-6.2", null],
+      ["gpt-5", "2026-12-11T00:00:00Z"],
+    ]);
+    // Só identificador e nome: nada de preço ou metadata de modelo desligado.
+    expect(corpo.data.aposentados).toEqual([
+      { model_id: "gpt-4o", display_name: "GPT-4o" },
+      { model_id: "ada", display_name: "Ada" },
+    ]);
+  });
+
+  it("catálogo sem nenhum aposentado devolve a lista vazia, não ausente", async () => {
+    const res = await listar();
+    const corpo = (await res.json()) as { data: { aposentados: unknown[] } };
+    expect(corpo.data.aposentados).toEqual([]);
   });
 
   it("provedor que a lista não conhece continua 404", async () => {

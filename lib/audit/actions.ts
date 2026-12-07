@@ -886,6 +886,10 @@ export const AUDIT_ACTIONS = [
   // as duas contagens mais `examinados`, que é o que diferencia "ninguém tinha
   // fluxo desarmado" de "a varredura não rodou".
   "ai.followup_sem_agente_reconciliado",
+  // A rodada do cron `modelo-saindo-do-ar` que MEXEU em alguma coisa: abriu aviso
+  // de agente (ou de modelo padrão) num modelo com data de saída ou fora da
+  // lista, fechou o de quem já trocou, ou os dois. Sem efeito, não audita.
+  "ai.modelo_saindo_do_ar_reconciliado",
   // Ajustes determinísticos de estilo da ORGANIZAÇÃO ligados, desligados ou com
   // item trocado (PATCH /ai/style-adjustments). O `metadata.ajuste` nomeia o
   // item; a linha registra a decisão sem expor o prompt do agente.

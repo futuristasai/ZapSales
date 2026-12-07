@@ -130,6 +130,11 @@ CRONS="
 # fabricante serve com a própria chave (cerca de 60 consultas, 6 por vez, com
 # teto de 90 s dentro da rota) — com 60 s a rodada era cortada pela metade.
 15 4 * * *|180|api/v1/cron/sync-model-catalog
+# O MODELO SAINDO DO AR. Vinte minutos depois da sincronização, para ler o
+# catálogo do dia: avisa na Central o agente publicado num modelo com data de
+# saída ou fora da lista, e fecha o aviso de quem já trocou. Só banco, sem rede —
+# roda mesmo no dia em que a sincronização falhou.
+35 4 * * *|60|api/v1/cron/modelo-saindo-do-ar
 40 4 * * *|120|api/v1/cron/data-retention
 0 8 * * *|60|api/v1/cron/proposal-expiry
 30 8 * * *|60|api/v1/cron/proposal-promised-not-created

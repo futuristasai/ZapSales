@@ -630,6 +630,7 @@ jobs:
         importar-leads-planilha.spec.ts
         relatorio-de-atividades.spec.ts
         canal-mudo-avisa-na-central.spec.ts
+        modelo-saindo-avisa-na-central.spec.ts
         qa-l12-troca-de-funil.spec.ts
         qa-l12-agente-ia.spec.ts
       # ⚠️ A ORDEM DESTA LISTA NÃO DECIDE A ORDEM DE EXECUÇÃO. O Playwright
