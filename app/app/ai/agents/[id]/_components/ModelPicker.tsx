@@ -82,7 +82,14 @@ function useCatalogoDoProvedor(provider: Provider) {
     queryKey: ["ai", "providers", provider, "models"],
     queryFn: async (): Promise<CatalogoDoProvedor> => {
       const res = await apiClient.get<ApiResponse>(`/api/v1/ai/providers/${provider}/models`);
-      return { models: res.data.models, aposentados: res.data.aposentados ?? [] };
+      // Tolerante de propósito: resposta sem as listas (versão anterior da rota,
+      // corpo em outro formato) vira catálogo vazio, e o campo cai no texto
+      // livre — em vez de derrubar o editor inteiro por um `.length` de nada.
+      const dados = res.data as Partial<ApiResponse["data"]> | null | undefined;
+      return {
+        models: Array.isArray(dados?.models) ? dados.models : [],
+        aposentados: Array.isArray(dados?.aposentados) ? dados.aposentados : [],
+      };
     },
     staleTime: 60_000,
   });
