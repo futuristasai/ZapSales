@@ -108,6 +108,7 @@ import {
   type PerfilDoFormulario,
 } from "./PerfilGuiado";
 import { ModelosDoAgente } from "./ModelosDoAgente";
+import { usePonteDoEditor } from "./ponte-do-editor";
 import {
   saveAgentDraftAction,
   publishAgentAction,
@@ -831,6 +832,17 @@ export function AgentForm(props: Props) {
     { cadastro: toCadastroPayload(form), versao: toVersionPayload(form) },
     { cadastro: toCadastroPayload(baseline), versao: toVersionPayload(baseline) },
   );
+
+  // O topo da ficha troca número e modelo publicando na hora; ele precisa saber
+  // se há edição não salva aqui, para não atropelá-la (ver `ponte-do-editor.tsx`).
+  const ponte = usePonteDoEditor();
+  const informarAlteracoes = ponte?.informarAlteracoes;
+  React.useEffect(() => {
+    if (!isEdit || !informarAlteracoes) return;
+    informarAlteracoes(dirty);
+  }, [isEdit, dirty, informarAlteracoes]);
+  // Fora da tela (troca de aba), o que não foi salvo deixa de existir.
+  React.useEffect(() => () => informarAlteracoes?.(false), [informarAlteracoes]);
 
   function patch(p: Partial<FormState>) {
     setForm((prev) => ({ ...prev, ...p }));

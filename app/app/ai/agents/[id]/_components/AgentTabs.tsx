@@ -21,6 +21,7 @@ import { TestPanel } from "./TestPanel";
 import { RunsTable } from "./RunsTable";
 import { UsoDasCapacidades } from "./UsoDasCapacidades";
 import { AbrirAbaDoAgente, type AbaAbrivelDoAgente } from "./abrir-aba";
+import { usePonteDoEditor } from "./ponte-do-editor";
 import { VersionHistory } from "./VersionHistory";
 import { ProposalsPanel } from "./ProposalsPanel";
 import type { AgentRow } from "@/hooks/ai/useAgent";
@@ -98,6 +99,7 @@ const ABAS: ReadonlyArray<{ id: Aba; nome: string; Icone: typeof ChatsCircle; fr
 
 export function AgentTabs(props: Props) {
   const t = useT();
+  const ponte = usePonteDoEditor();
   const [tab, setTab] = React.useState<Aba>(
     ABAS.some((a) => a.id === props.abaInicial) ? (props.abaInicial as Aba) : "configuration",
   );
@@ -138,6 +140,8 @@ export function AgentTabs(props: Props) {
 
       <TabsContent value="configuration" className="m-0">
         <AgentForm
+          // Renasce quando o topo publica número ou modelo novos (ver `ponte-do-editor.tsx`).
+          key={ponte?.geracaoDoFormulario ?? "inicial"}
           mode="edit"
           agent={props.agent}
           draft={props.draft}

@@ -33,6 +33,8 @@ import {
 } from "@/lib/ai/agents/validation";
 import { publishAgentVersion } from "@/lib/ai/agents/publish";
 import { escolherVersoesDaTela } from "@/lib/ai/agents/versoes-da-tela";
+import { camposDaTroca, trocaNoCabecalhoSchema, trocaSemEfeito } from "@/lib/ai/agents/troca-no-cabecalho";
+import { inserirCopiaDaVersao } from "@/lib/ai/agents/copiar-versao";
 import { VALID_TOOL_IDS } from "@/lib/mcp/tools";
 
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -722,6 +724,184 @@ export async function revertToVersionAction(
       new_version_number: createdNumber,
       previous_version_id: result.previous_version_id,
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// trocarNoCabecalhoAction — número de WhatsApp e modelo de IA, pelo topo da ficha
+// ---------------------------------------------------------------------------
+//
+// A regra (o que se copia, o que muda, por que o rascunho é renumerado) está em
+// `lib/ai/agents/troca-no-cabecalho.ts`. Aqui: copia a publicada com o campo
+// trocado → INSERT draft v(max+1) → publishAgentVersion → leva o rascunho em
+// andamento, se houver, para depois da versão nova, já com a mesma troca.
+
+/** O motivo de o rascunho em andamento não ter acompanhado a troca, quando não acompanhou. */
+type RascunhoDaTroca =
+  | { situacao: "nenhum" }
+  | { situacao: "acompanhou"; version_number: number }
+  | { situacao: "ficou_para_tras"; version_number: number };
+
+export async function trocarNoCabecalhoAction(
+  agentId: string,
+  entrada: unknown,
+): Promise<
+  ActionResult<{
+    version_id: string;
+    version_number: number;
+    rascunho: RascunhoDaTroca;
+  }>
+> {
+  if (!UUID_RX.test(agentId)) return { ok: false, error: "invalid_request" };
+  const guard = await ensureAdmin();
+  if (!guard.ok) return guard;
+  const { authUser, activeOrg } = guard;
+
+  const parsed = trocaNoCabecalhoSchema.safeParse(entrada);
+  if (!parsed.success) {
+    return { ok: false, error: "validation_failed", details: parsed.error.flatten() };
+  }
+  const { versao_vista, troca } = parsed.data;
+
+  const requestId = randomUUID();
+  const admin = createAdminClient();
+
+  // Service role bypassa RLS: todo filtro de organização abaixo é manual e obrigatório.
+  const { data: agent } = await admin
+    .from("ai_agents")
+    .select("id, archived_at, published_version_id")
+    .eq("id", agentId)
+    .eq("organization_id", activeOrg.orgId)
+    .maybeSingle();
+  if (!agent) return { ok: false, error: "not_found" };
+  if (agent.archived_at) return { ok: false, error: "agent_archived" };
+  if (!agent.published_version_id) return { ok: false, error: "sem_versao_publicada" };
+  if (agent.published_version_id !== versao_vista) return { ok: false, error: "versao_mudou" };
+
+  // `*` e não uma lista de colunas: a cópia leva TODO o conteúdo da versão, e
+  // uma coluna nova da tabela tem de vir junto sem ninguém lembrar dela aqui.
+  const { data: linhas } = await admin
+    .from("ai_agent_versions")
+    .select("*")
+    .eq("organization_id", activeOrg.orgId)
+    .eq("agent_id", agentId)
+    .order("version_number", { ascending: false });
+  const versoes = (linhas ?? []) as Array<
+    Record<string, unknown> & { id: string; version_number: number; status: string }
+  >;
+  const { published, draft } = escolherVersoesDaTela(versoes, agent.published_version_id);
+  if (!published) return { ok: false, error: "version_not_found" };
+  if (trocaSemEfeito(troca, published)) return { ok: false, error: "sem_mudanca" };
+
+  // Espelha o tool_id check do publish: a cópia publica as capacidades da versão de origem.
+  const valid = new Set<string>(VALID_TOOL_IDS as readonly string[]);
+  const invalid = ((published.tool_ids as string[] | null) ?? []).filter((t) => !valid.has(t));
+  if (invalid.length > 0) return { ok: false, error: "tool_id_invalid", details: { invalid } };
+
+  const novosCampos = camposDaTroca(troca);
+  const proximoNumero = async () => {
+    const { data: maxRow } = await admin
+      .from("ai_agent_versions")
+      .select("version_number")
+      .eq("agent_id", agentId)
+      .eq("organization_id", activeOrg.orgId)
+      .order("version_number", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return (maxRow?.version_number ?? 0) + 1;
+  };
+
+  const copia = await inserirCopiaDaVersao(admin, {
+    orgId: activeOrg.orgId,
+    agentId,
+    origem: published,
+    campos: novosCampos,
+    autorId: authUser.id,
+  });
+  if (!copia.ok) return { ok: false, error: "internal_error", message: copia.message };
+  const criada = { id: copia.id, version_number: copia.version_number };
+
+  const result = await publishAgentVersion(admin, {
+    orgId: activeOrg.orgId,
+    agentId,
+    versionId: criada.id,
+  });
+  if (!result.ok) {
+    // A cópia só existia como veículo da publicação: sem ela, não tem razão de ser.
+    await admin
+      .from("ai_agent_versions")
+      .delete()
+      .eq("id", criada.id)
+      .eq("organization_id", activeOrg.orgId)
+      .eq("status", "draft");
+    if (PUBLISH_ERROR_CODES.has(result.code as string)) return { ok: false, error: result.code };
+    return { ok: false, error: "internal_error" };
+  }
+
+  // O rascunho em andamento passa para DEPOIS da versão nova, com a mesma troca.
+  // Sem isto, ele viraria "superado" (anterior à publicada) e sumiria do editor,
+  // e o próximo Publicar dele desfaria a troca feita aqui.
+  let rascunho: RascunhoDaTroca = { situacao: "nenhum" };
+  if (draft) {
+    rascunho = { situacao: "ficou_para_tras", version_number: draft.version_number };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const numero = await proximoNumero();
+      const { error } = await admin
+        .from("ai_agent_versions")
+        .update({ ...novosCampos, version_number: numero })
+        .eq("id", draft.id)
+        .eq("organization_id", activeOrg.orgId)
+        .eq("status", "draft");
+      if (!error) {
+        rascunho = { situacao: "acompanhou", version_number: numero };
+        break;
+      }
+      if (error.code !== "23505") break;
+    }
+  }
+
+  void admin
+    .from("event_log")
+    .insert({
+      organization_id: activeOrg.orgId,
+      event_type: "ai_agent.published",
+      // NOT NULL sem default — ver o mesmo insert em `publishAgentAction`.
+      entity_kind: "ai_agent",
+      payload: {
+        agent_id: result.agent_id,
+        version_id: result.version_id,
+        previous_version_id: result.previous_version_id,
+        published_at: result.published_at,
+      },
+    })
+    .then(({ error }) => {
+      if (error) console.error("[trocarNoCabecalhoAction/event_log] error", error.message);
+    });
+
+  const antes = Object.fromEntries(Object.keys(novosCampos).map((k) => [k, published[k] ?? null]));
+  void audit({
+    action: "ai_agent.quick_switched",
+    actorUserId: authUser.id,
+    organizationId: activeOrg.orgId,
+    resourceType: "ai_agent",
+    resourceId: agentId,
+    requestId,
+    metadata: {
+      campo: troca.campo,
+      antes,
+      depois: novosCampos,
+      from_version_id: published.id,
+      new_version_id: criada.id,
+      new_version_number: criada.version_number,
+      draft: rascunho,
+    },
+  });
+
+  revalidatePath(`/app/ai/agents/${agentId}`);
+  revalidatePath("/app/ai/agents");
+  return {
+    ok: true,
+    data: { version_id: criada.id, version_number: criada.version_number, rascunho },
   };
 }
 

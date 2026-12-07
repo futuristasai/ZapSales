@@ -1,11 +1,12 @@
 "use client";
+import * as React from "react";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import { showApiError } from "@/components/feedback/ApiErrorToast";
-import { ArrowLeft, WhatsappLogo } from "@/lib/ui/icons";
+import { ArrowLeft } from "@/lib/ui/icons";
 import { apiClient } from "@/lib/api/client";
 import { iconeDoAgente, type IconeDoAgente } from "@/lib/ai/agents/icone-do-agente";
 import { useT } from "@/hooks/i18n/useT";
@@ -13,6 +14,7 @@ import type { AgentRow } from "@/hooks/ai/useAgent";
 import { AgentStatusBadge, EXPLICACAO_DO_ESTADO, deriveAgentStatus } from "../../_components/AgentStatusBadge";
 import { ModoDoAgente } from "../../_components/ModoDoAgente";
 import { EscolherIcone } from "./EscolherIcone";
+import { TrocasDoCabecalho } from "./TrocasDoCabecalho";
 
 /**
  * O cabeçalho da FICHA do agente: o próprio agente — ícone, nome, se está no ar e
@@ -20,15 +22,17 @@ import { EscolherIcone } from "./EscolherIcone";
  * de "Operação do agente", sem dizer de qual agente se tratava.
  *
  * O nome que aparece é o salvo; quem o edita é a seção "Quem é" do formulário.
+ * O número de WhatsApp e o modelo de IA aparecem — e se trocam — aqui mesmo
+ * (`TrocasDoCabecalho`): são as duas coisas que o dono quer ver logo de cara.
  */
 export function CabecalhoDoAgente({
   agent,
-  numero,
+  trocas,
   readOnly,
 }: {
   agent: AgentRow;
-  /** Como a tela chama o número da versão publicada, quando há. */
-  numero?: string | null;
+  /** A versão no ar e as opções para trocar número e modelo pelo topo. */
+  trocas: Omit<React.ComponentProps<typeof TrocasDoCabecalho>, "agentId" | "readOnly">;
   readOnly?: boolean;
 }) {
   const t = useT();
@@ -77,15 +81,17 @@ export function CabecalhoDoAgente({
           <p className="max-w-[65ch] text-sm text-muted-foreground">
             {agent.description?.trim() ? agent.description : t(EXPLICACAO_DO_ESTADO[status])}
           </p>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pt-0.5 text-sm">
-            {status !== "archived" ? <ModoDoAgente agent={agent} /> : null}
-            <span className="inline-flex min-w-0 items-center gap-2">
-              <WhatsappLogo size={16} aria-hidden className="shrink-0 text-muted-foreground" />
-              <span className={numero ? "truncate" : "truncate text-muted-foreground"}>
-                {numero ?? t("Nenhum número no ar")}
-              </span>
-            </span>
-          </div>
+          {status !== "archived" ? (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 pt-0.5 text-sm">
+              <ModoDoAgente agent={agent} />
+            </div>
+          ) : null}
+          {/* Número e modelo: à vista logo ao abrir, e trocáveis aqui mesmo. */}
+          <TrocasDoCabecalho
+            {...trocas}
+            agentId={agent.id}
+            readOnly={readOnly || status === "archived"}
+          />
         </div>
       </div>
     </header>

@@ -1115,6 +1115,7 @@ jobs:
       # (issue aberta a partir do #329). A spec voltou para a PARTE_2, e o caso
       # novo dela entrou dentro de um caso existente para não somar um login.
       SPECS_PARTE_5: >-
+        agente-troca-numero-e-modelo-no-topo.spec.ts
         extensoes-da-instalacao.spec.ts
         admin-credencial-google.spec.ts
         agenda-primeira-pintura-no-fuso.spec.ts

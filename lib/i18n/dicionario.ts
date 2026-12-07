@@ -44,6 +44,31 @@ type IdiomaDoDicionario = Exclude<Idioma, "pt-BR" | IdiomaDeCatalogo>;
 type Traducoes = Record<string, Partial<Record<IdiomaDoDicionario, string>>>;
 
 export const DICIONARIO: Traducoes = {
+  // ─── TROCA RÁPIDA DO TOPO DO AGENTE: número e modelo (07/12/2026) ───
+  "Modelo de IA": {"es": "Modelo de IA"},
+  "Nenhum modelo no ar": {"es": "Ningún modelo activo"},
+  "Trocar agora": {"es": "Cambiar ahora"},
+  "Trocar o número de WhatsApp": {"es": "Cambiar el número de WhatsApp"},
+  "Trocar o modelo de IA": {"es": "Cambiar el modelo de IA"},
+  "Por qual número este agente atende os clientes.": {"es": "Por cuál número este agente atiende a los clientes."},
+  "Qual inteligência artificial escreve as respostas deste agente.": {"es": "Qué inteligencia artificial escribe las respuestas de este agente."},
+  "Nenhum número conectado.": {"es": "Ningún número conectado."},
+  "é o número atual": {"es": "es el número actual"},
+  "Vale na hora: a versão v{n} é publicada igual à que está no ar, só com esta troca. Dá para voltar pelo Histórico.": {"es": "Vale al instante: la versión v{n} se publica igual a la que está activa, solo con este cambio. Se puede volver desde el Historial."},
+  "O rascunho v{n} continua aberto e recebe a mesma troca.": {"es": "El borrador v{n} sigue abierto y recibe el mismo cambio."},
+  "O rascunho v{n} não acompanhou a troca e ficou no Histórico.": {"es": "El borrador v{n} no acompañó el cambio y quedó en el Historial."},
+  "Há alterações não salvas na Configuração. Salve o rascunho ou descarte as alterações antes de trocar por aqui.": {"es": "Hay cambios sin guardar en la Configuración. Guarda el borrador o descarta los cambios antes de cambiar desde aquí."},
+  "Trocado. A versão v{n} já está no ar.": {"es": "Cambiado. La versión v{n} ya está activa."},
+  "Alguém publicou outra versão enquanto você olhava. Recarregue a página e tente de novo.": {"es": "Alguien publicó otra versión mientras mirabas. Recarga la página e inténtalo de nuevo."},
+  "O agente não está no ar. Escolha na Configuração e publique.": {"es": "El agente no está activo. Elige en la Configuración y publica."},
+  "Esse número não está conectado agora. Conecte em Conexões e tente de novo.": {"es": "Ese número no está conectado ahora. Conéctalo en Conexiones e inténtalo de nuevo."},
+  "Esse número não existe mais. Escolha outro.": {"es": "Ese número ya no existe. Elige otro."},
+  "Esse modelo não está mais na lista da empresa de IA. Escolha outro.": {"es": "Ese modelo ya no está en la lista de la empresa de IA. Elige otro."},
+  "A chave de acesso escolhida não pode ser usada. Escolha outra chave.": {"es": "La clave de acceso elegida no se puede usar. Elige otra clave."},
+  "Não deu para trocar:": {"es": "No se pudo cambiar:"},
+  "Escolha a chave de acesso.": {"es": "Elige la clave de acceso."},
+  "Esta instalação não tem chave dessa empresa. Escolha uma chave cadastrada.": {"es": "Esta instalación no tiene clave de esa empresa. Elige una clave registrada."},
+  "Essa chave ainda não foi validada. Valide em Credenciais ou escolha outra.": {"es": "Esa clave aún no fue validada. Valídala en Credenciales o elige otra."},
   // ─── EMPRESAS, PESSOAS E IMPORTAÇÃO (metade B2B do #1621) ───
   "Arquivo": {"es": "Archivo"},
   "Atualizado": {"es": "Actualizado"},
