@@ -1102,6 +1102,11 @@ export const AUDIT_ACTIONS = [
   // não ocupa trilha — o cron roda a cada 5 minutos e, numa instalação saudável, só 1 em ~12 conversa.
   "license.renewed",
   "license.blocked_by_server",
+
+  // A troca rápida do topo da ficha do agente (07/12/2026): o número de WhatsApp ou o
+  // modelo de IA trocados ali, que publicam na hora uma cópia da versão no ar só com o
+  // campo novo. `ai_agent.published` sozinho não diria O QUE mudou nem que foi por ali.
+  "ai_agent.quick_switched",
 ] as const;
 
 /** Um código de auditoria. Derivado de `AUDIT_ACTIONS` — não redigite a lista. */

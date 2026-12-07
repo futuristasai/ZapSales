@@ -38,6 +38,7 @@ export const ACOES_COM_FRASE: Partial<Record<AuditAction, string>> = {
   "team.role_changed": "Mudou o papel de alguém da equipe",
   "token.created": "Criou uma chave de acesso",
   "token.revoked": "Revogou uma chave de acesso",
+  "ai_agent.quick_switched": "Trocou o número ou o modelo de um agente",
   "message.sent": "Enviou uma mensagem",
   "message.received": "Recebeu uma mensagem",
   "webhook.hmac_invalid": "Recusou um webhook com assinatura inválida",

@@ -241,6 +241,10 @@ const INSERTS_FORA_DA_COBRANCA: Record<string, string> = {
     "Cria a v1 do zero (onboarding e reconciliação de instalação legada): não existe " +
     "versão de origem de onde copiar — o payload vem de variáveis resolvidas na própria " +
     "função e o resto é default do banco, que é o que o onboarding quer.",
+  "lib/ai/agents/copiar-versao.ts":
+    "Copia a linha de origem INTEIRA (select *) menos as colunas da linha (COLUNAS_DA_LINHA): " +
+    "nenhuma chave de conteúdo é escrita à mão, então não há chave nova para esquecer — uma " +
+    "coluna nova vem junto sozinha. Provado em tests/unit/troca-no-cabecalho.test.ts.",
   "lib/ai/agents/create-draft.ts":
     "Grava em SQL puro, com as colunas tiradas de Object.entries(v) — v é o output de " +
     "agentMcpCreateSchema, que é strict e não partial: as chaves de versionShapeSchema " +

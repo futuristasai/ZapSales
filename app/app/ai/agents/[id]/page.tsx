@@ -12,6 +12,7 @@ import { CorpoDaPagina } from "@/components/shell/CorpoDaPagina";
 import { LegacyRecovery } from "./_components/LegacyRecovery";
 import { AgentOperation } from "./_components/AgentOperation";
 import { CabecalhoDoAgente } from "./_components/CabecalhoDoAgente";
+import { PonteDoEditorProvider } from "./_components/ponte-do-editor";
 import type { MaterialDoAcervo } from "./_components/BasesDoAgente";
 import { AgentTabs } from "./_components/AgentTabs";
 import { AgentEditorClient } from "./_client";
@@ -217,17 +218,31 @@ export default async function AgentEditorPage({
     []) as unknown as MaterialDoAcervo[];
   const materiais = [...materiaisVivos, ...materiaisArquivadosMarcados];
 
-  // O número da versão PUBLICADA — o que de fato atende. O do rascunho ainda não vale.
-  const canalNoAr = channelSessions.find((c) => c.id === published?.channel_session_id) ?? null;
-  const numeroNoAr = canalNoAr
-    ? canalNoAr.phone_number
-      ? `${canalNoAr.display_name} · ${canalNoAr.phone_number}`
-      : canalNoAr.display_name
-    : null;
-
   return (
     <CorpoDaPagina>
-      <CabecalhoDoAgente agent={agent} numero={numeroNoAr} readOnly={readOnly} />
+      <PonteDoEditorProvider versaoPublicadaId={published?.id ?? null}>
+      <CabecalhoDoAgente
+        agent={agent}
+        readOnly={readOnly}
+        trocas={{
+          // O número e o modelo da versão PUBLICADA — o que de fato atende. O do
+          // rascunho ainda não vale.
+          publicada: published
+            ? {
+                id: published.id,
+                version_number: published.version_number,
+                channel_session_id: published.channel_session_id ?? null,
+                provider: published.provider,
+                model: published.model,
+                credential_id: published.credential_id ?? null,
+              }
+            : null,
+          rascunhoNumero: draft?.version_number ?? null,
+          channelSessions,
+          credentials,
+          provedoresDaInstalacao: provedoresDaInstalacao(),
+        }}
+      />
       <AgentOperation agent={agent} readOnly={readOnly} />
       {(agent.kind ?? "rag_bot") !== "mcp_agent" && !agent.published_version_id && (
         <LegacyRecovery
@@ -256,6 +271,7 @@ export default async function AgentEditorPage({
         readOnly={readOnly}
         organizationTimezone={fusoUtilizavel(activeOrg.timezone)}
       />
+      </PonteDoEditorProvider>
     </CorpoDaPagina>
   );
 }
