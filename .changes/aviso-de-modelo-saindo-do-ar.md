@@ -19,7 +19,8 @@ Agora o aviso chega antes, em três lugares:
   aviso abaixo do campo pede a troca. Se o modelo do agente já saiu da lista, o campo mostra o nome
   dele com "saiu do ar". Antes ele abria em branco, sem explicação.
 - **Em Provedores de IA.** O cartão **Modelo padrão** e o cartão de cada ponto com modelo próprio
-  mostram o mesmo aviso.
+  mostram o mesmo aviso, e a lista de escolha traz a data ao lado de cada modelo que vai sair, para
+  você não trocar um modelo de saída por outro.
 
 O aviso da Central **se fecha sozinho** depois que você troca o modelo e publica a versão do agente.
 Ele aparece uma vez por situação: se você marcar como resolvido para cuidar disso depois, o mesmo
