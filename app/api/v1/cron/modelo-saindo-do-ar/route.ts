@@ -275,9 +275,10 @@ async function handle(req: NextRequest): Promise<Response> {
   const situacao = (provider: string, modelId: string) => {
     const linha = catalogo.get(chaveDoModelo(provider, modelId));
     const saida = saidaDoModelo(linha, agora);
-    return saida.situacao !== "em_dia" && pedeAvisoNaCentral(saida)
-      ? { saida, nome: linha?.display_name?.trim() || modelId }
-      : null;
+    if (saida.situacao === "em_dia" || !pedeAvisoNaCentral(saida)) return null;
+    // Linha sem nome legível cai no identificador, que é o que a pessoa vê no seletor.
+    const nomeNoCatalogo = typeof linha?.display_name === "string" ? linha.display_name.trim() : "";
+    return { saida, nome: nomeNoCatalogo === "" ? modelId : nomeNoCatalogo };
   };
 
   const devidos = new Map<string, AvisoDevido>();
