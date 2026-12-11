@@ -29,3 +29,14 @@ alter default privileges for role "postgres" in schema public grant select, inse
 
 -- A auditoria é só-inclusão para todo papel (migration 0525).
 revoke update, delete, truncate on table public.api_audit_log from agent_worker;
+
+-- Transação parada tem teto (issue #405). Em 11/12/2026 uma conexão deste papel
+-- ficou `idle in transaction` por 13 min; o `alter table` do baseline esperou
+-- atrás dela, e a fila de lock derrubou a produção inteira por 14 min. Nenhuma
+-- transação legítima do app ou do worker fica parada nem perto disso: a maior
+-- espera dentro de uma é a pausa anti-ban do envio (segundos). Passados 2 min,
+-- o banco encerra a sessão e solta os locks; o pool do worker
+-- (lib/agent-engine/db/pool.ts) trata a conexão caída e abre outra.
+-- Vale para sessões NOVAS — a atualização recria app e worker logo depois.
+-- A janela de novas tentativas do baseline (kit/lib/stack.sh) é maior que este teto.
+alter role agent_worker set idle_in_transaction_session_timeout = '2min';

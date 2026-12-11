@@ -51,6 +51,12 @@ alter default privileges for role "postgres" in schema public grant select, inse
 -- `api_audit_log`, nunca altera nem apaga. O `baseline.sql` reafirma isto a
 -- cada atualização (migration 0525), com o nome que o papel tiver.
 revoke update, delete, truncate on table public.api_audit_log from agent_worker;
+
+-- Transação parada tem teto (issue #405): uma conexão do worker parada no meio
+-- de uma transação segura locks, e o `alter table` da atualização seguinte
+-- espera atrás dela com o app inteiro na fila. Nenhuma transação legítima do
+-- app ou do worker fica parada perto de 2 min.
+alter role agent_worker set idle_in_transaction_session_timeout = '2min';
 ```
 
 Se o papel do **dono** na sua instalação não for `postgres`, troque `for role

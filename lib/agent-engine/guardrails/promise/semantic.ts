@@ -12,7 +12,8 @@
  * agente quer enviar) — volta ao modelo no veto (erro de ensino), mas NUNCA vai a log.
  *
  * Como Gate.evaluate é SÍNCRONO (before-send.ts), a chamada async roda na FASE DE CARGA do
- * GateContext (sob o advisory lock, junto de loadPromiseTable); o resultado entra no ctx e o
+ * GateContext — ANTES do `begin` e do advisory lock (#405: chamada ao modelo com transação
+ * aberta segura locks pelo tempo da resposta); o resultado entra no ctx e o
  * `semanticPromiseGate` (sync) lê e veta. Este módulo não persiste nada.
  *
  * organization_id/contact_id vêm da ROW do job (closure do run), nunca do payload (regra dura 1).

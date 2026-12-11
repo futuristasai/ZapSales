@@ -127,17 +127,21 @@ servico_saudavel() { # NOME
   [ "$estado" = "healthy" ] || [ "$estado" = "running" ]
 }
 
-# erro_passageiro_do_banco ARQUIVO — verdadeiro quando a saída de erro do psql
-# diz que o banco DESISTIU por disputa com outra sessão, e não por defeito do
-# que foi pedido. Hoje é um caso só, o que foi medido: deadlock. A mensagem é a
-# do servidor, em inglês — a imagem do banco é a que o compose do kit fixa, e
-# ela nasce com `lc_messages` em inglês.
-erro_passageiro_do_banco() { grep -q 'deadlock detected' "$1"; }
+# erro_passageiro_do_banco ARQUIVO — o banco desistiu por disputa com outra
+# sessão (deadlock ou teto de espera por lock), e não por defeito do que foi
+# pedido. A regra mora em `banco_desistiu_por_disputa` (kit/lib/comum.sh), que a
+# volta da implantação também usa.
+erro_passageiro_do_banco() { banco_desistiu_por_disputa "$1"; }
 
 # Quantas passadas o baseline ganha quando o banco desiste por disputa, e a
 # pausa entre elas (a pausa é variável para o teste de shell não esperar).
-BASELINE_TENTATIVAS=3
-: "${BASELINE_ESPERA_S:=5}"
+#
+# A janela total (6 passadas, 30 s entre elas) passa dos 2 min de
+# `idle_in_transaction_session_timeout` do papel do worker
+# (kit/sql/papel-do-worker.sql): uma transação parada que segure o lock é
+# derrubada pelo banco antes de o baseline desistir de vez (#405).
+BASELINE_TENTATIVAS=6
+: "${BASELINE_ESPERA_S:=30}"
 
 # aplicar_baseline — o baseline.sql, de novo quando o banco desiste por disputa.
 #
@@ -157,7 +161,7 @@ aplicar_baseline() {
   erros="$(mktemp)"
   while :; do
     codigo=0
-    psql_db < "$RAIZ/supabase/baseline.sql" 2>"$erros" || codigo=$?
+    baseline_com_teto_de_espera "$RAIZ/supabase/baseline.sql" | psql_db 2>"$erros" || codigo=$?
     cat "$erros" >&2
     if [ "$codigo" = "0" ]; then
       rm -f "$erros"
@@ -168,7 +172,7 @@ aplicar_baseline() {
       return "$codigo"
     fi
     tentativa=$((tentativa + 1))
-    aviso "O banco interrompeu o baseline por disputa com o app em uso (deadlock). O arquivo é idempotente: aplicando de novo (passada $tentativa de $BASELINE_TENTATIVAS)."
+    aviso "O banco interrompeu o baseline por disputa com o app em uso (deadlock ou espera por lock). O arquivo é idempotente: aplicando de novo (passada $tentativa de $BASELINE_TENTATIVAS)."
     sleep "$BASELINE_ESPERA_S"
   done
 }

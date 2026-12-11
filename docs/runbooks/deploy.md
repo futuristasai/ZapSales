@@ -159,8 +159,11 @@ volta**: o baseline é aditivo e o código anterior roda sobre ele — **desde q
 chegado ao fim**. Um baseline interrompido no meio deixa o banco entre duas versões, e esse meio do
 caminho não serve a nenhuma (ele redefine a mesma função mais de uma vez; em 19/11/2026 um deadlock
 com o app em uso o parou ali, o kit engoliu a falha e a tela de Conversas respondeu "Erro interno"
-por dez horas). Hoje o kit repete sozinho o baseline quando o banco desiste por deadlock e devolve
-qualquer outra falha; e **quando o kit diz que o baseline falhou no meio, a volta reaplica o
+por dez horas). Hoje o kit aplica o baseline com teto de espera por lock (`BASELINE_LOCK_TIMEOUT`,
+5 s — sem ele uma DDL esperando atrás de uma transação parada enfileira o app inteiro, como em
+11/12/2026, issue #405), repete sozinho o baseline quando o banco desiste por deadlock ou por esse
+teto, numa janela maior que os 2 min de `idle_in_transaction_session_timeout` do papel do worker, e
+devolve qualquer outra falha; e **quando o kit diz que o baseline falhou no meio, a volta reaplica o
 baseline da versão anterior** (issue #360) antes de subir os serviços: o arquivo é idempotente e
 leva cada objeto de volta à definição final daquela versão. O registro dessa reaplicação fica em
 `/var/log/zapsales/*-volta-baseline.log`; se ela também falhar, a volta sai com código 4. A

@@ -69,6 +69,9 @@ psql_falso() {
         defeito)
           printf 'ERROR:  column "nao_existe" does not exist\n' >&2
           return 3 ;;
+        lock)
+          printf 'ERROR:  canceling statement due to lock timeout\n' >&2
+          return 3 ;;
       esac ;;
     *) echo x >> "$DEPOIS" ;;
   esac
@@ -108,14 +111,39 @@ igual "o erro do banco chega à tela" "1" "$(grep -c 'does not exist' "$TMP/erro
 echo "deadlock: o baseline é idempotente, então roda de novo"
 igual "um deadlock e depois aplica: sucesso na segunda passada" "0 2" "$(rodar deadlock ok)"
 igual "dois deadlocks e depois aplica: sucesso na terceira" "0 3" "$(rodar deadlock deadlock ok)"
-r="$(rodar deadlock deadlock deadlock ok)"
-igual "deadlock que insiste: desiste na terceira e devolve falha" "falhou 3" \
+r="$(rodar deadlock deadlock deadlock deadlock deadlock deadlock ok)"
+igual "deadlock que insiste: desiste na sexta e devolve falha" "falhou 6" \
   "$([ "${r%% *}" != "0" ] && echo falhou || echo engoliu) ${r##* }"
 rodar deadlock ok >/dev/null
 igual "a nova tentativa é avisada na tela" "1" "$(grep -c 'de novo' "$TMP/erros")"
 r="$(rodar deadlock defeito ok)"
 igual "deadlock seguido de defeito: para no defeito" "falhou 2" \
   "$([ "${r%% *}" != "0" ] && echo falhou || echo engoliu) ${r##* }"
+
+echo "espera por lock estourada (#405): passageira, como o deadlock"
+igual "um lock timeout e depois aplica: sucesso na segunda passada" "0 2" "$(rodar lock ok)"
+r="$(rodar lock defeito ok)"
+igual "lock timeout seguido de defeito: para no defeito" "falhou 2" \
+  "$([ "${r%% *}" != "0" ] && echo falhou || echo engoliu) ${r##* }"
+
+echo "o baseline vai ao banco com teto de espera por lock (#405)"
+# O dump começa com `SET lock_timeout = 0;` (esperar para sempre). Se um dia o
+# cabeçalho mudar de forma, a troca vira no-op em silêncio — por isso a linha
+# EXATA do arquivo de verdade é cobrada aqui.
+igual "o baseline real tem a linha do cabeçalho, uma vez" "1" \
+  "$(grep -c '^SET lock_timeout = 0;$' supabase/baseline.sql)"
+printf 'SET statement_timeout = 0;\nSET lock_timeout = 0;\nselect 1;\n' > "$TMP/cabecalho.sql"
+igual "a linha vira o teto" "SET lock_timeout = '5s';" \
+  "$(baseline_com_teto_de_espera "$TMP/cabecalho.sql" | sed -n 2p)"
+igual "o resto do arquivo não muda" "SET statement_timeout = 0;|select 1;" \
+  "$(baseline_com_teto_de_espera "$TMP/cabecalho.sql" | sed -n '1p;3p' | paste -sd'|')"
+# O que o psql RECEBE é o arquivo com o teto, e não o arquivo cru.
+printf -- '-- BASELINE-DE-TESTE\nSET lock_timeout = 0;\n' > "$RAIZ/supabase/baseline.sql"
+psql_db() { cat > "$TMP/recebido"; }
+aplicar_baseline >/dev/null 2>&1
+igual "aplicar_baseline manda o teto ao psql" "1" "$(grep -c "^SET lock_timeout = '5s';$" "$TMP/recebido")"
+psql_db() { psql_falso; }
+printf -- '-- BASELINE-DE-TESTE\nselect 1;\n' > "$RAIZ/supabase/baseline.sql"
 
 echo "o que é passageiro"
 printf 'ERROR:  deadlock detected\n' > "$TMP/e1"
@@ -126,6 +154,8 @@ igual "deadlock é passageiro" "sim" "$(erro_passageiro_do_banco "$TMP/e1" && ec
 igual "deadlock com prefixo do psql é passageiro" "sim" "$(erro_passageiro_do_banco "$TMP/e2" && echo sim || echo nao)"
 igual "erro de schema não é passageiro" "nao" "$(erro_passageiro_do_banco "$TMP/e3" && echo sim || echo nao)"
 igual "aviso sem erro não é passageiro" "nao" "$(erro_passageiro_do_banco "$TMP/e4" && echo sim || echo nao)"
+printf 'psql:<stdin>:9131: ERROR:  canceling statement due to lock timeout\n' > "$TMP/e5"
+igual "lock timeout é passageiro" "sim" "$(erro_passageiro_do_banco "$TMP/e5" && echo sim || echo nao)"
 
 echo "o kit chama aplicar_schema de um jeito que a falha alcança"
 # A restauração chamava `aplicar_schema` solto, dentro de uma função: basta
