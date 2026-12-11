@@ -8,6 +8,26 @@ Se você roda o ZapSales numa VPS, **leia a seção da versão para a qual está
 
 ## [Não lançado]
 
+## [1.10.3] — 2026-12-11
+
+### Corrigido
+
+- **A atualização não deixa mais o sistema fora do ar esperando o banco** Durante uma atualização, o sistema podia ficar minutos respondendo "Erro interno" em todas as
+  telas. Isso acontecia quando a atualização precisava mudar uma tabela do banco enquanto uma
+  operação do atendimento automático estava parada no meio, esperando a resposta da IA. A mudança
+  ficava na fila, e todo o resto do sistema esperava atrás dela.
+
+  Três ajustes evitam isso:
+
+  - A atualização espera no máximo alguns segundos por cada tabela. Se não conseguir, desiste e
+    tenta de novo pouco depois, sem segurar o resto do sistema.
+  - A conferência de promessas que a IA faz antes de enviar uma mensagem acontece antes de o envio
+    reservar o banco, e não mais no meio dele.
+  - Uma operação do atendimento que fique parada por mais de 2 minutos é encerrada pelo próprio
+    banco, e o sistema abre outra conexão.
+
+  Não é preciso fazer nada. Os ajustes valem a partir desta atualização.
+
 ## [1.10.2] — 2026-12-11
 
 ### Corrigido
@@ -718,7 +738,8 @@ Se você roda o ZapSales numa VPS, **leia a seção da versão para a qual está
 - **A trava de licença passa a valer nas instalações novas.** Se uma compra é reembolsada ou sofre chargeback, o servidor de licenças bloqueia a licença e a instalação **ativada** com ela deixa de operar. Os dados continuam preservados, e login, exportação dos próprios dados e a tela de Licença seguem liberados. Instalação que nunca foi ativada funciona como uso não comercial. Quem quiser que a trava só observe roda `sudo kit/licenca-modo.sh sombra`.
 - **A licença do ZapSales é a PolyForm Noncommercial, com licença comercial para uso em empresa** (antes era MIT). Veja `LICENSING.md`.
 
-[Não lançado]: https://github.com/futuristasai/ZapSales/compare/v1.10.2...HEAD
+[Não lançado]: https://github.com/futuristasai/ZapSales/compare/v1.10.3...HEAD
+[1.10.3]: https://github.com/futuristasai/ZapSales/compare/v1.10.2...v1.10.3
 [1.10.2]: https://github.com/futuristasai/ZapSales/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/futuristasai/ZapSales/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/futuristasai/ZapSales/compare/v1.9.0...v1.10.0
