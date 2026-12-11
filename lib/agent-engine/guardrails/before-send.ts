@@ -1135,6 +1135,29 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
         ? await lerAjustesDeEstiloDaOrg(client, args.tenantId)
         : null;
 
+    // O campo `enforceInternalVocabulary` tem três estados no seam: AUSENTE nos
+    // envios determinísticos/humanos, `true` no texto normal do modelo e `false`
+    // somente no re-run do fail-safe do próprio modelo. A PRESENÇA, portanto, é
+    // o marcador estável de "este corpo foi escrito pela IA" sem fazer template,
+    // resposta aprovada ou aviso de código passarem por uma preferência de estilo.
+    const bodyDoModelo =
+      estilo !== null ? aplicarAjustesDeEstilo(args.body, estilo.ajustes) : args.body;
+
+    // Camada semântica (F4-02): recebe o MESMO corpo final de estilo que os gates
+    // determinísticos receberão. Se classificasse `args.body`, a cadeia julgaria
+    // uma frase diferente da que efetivamente pode chegar ao cliente.
+    //
+    // ANTES do `begin`, de propósito (#405): é uma chamada ao MODELO, e o veredito
+    // depende só do corpo — nada do estado que o lock protege. Dentro da transação,
+    // uma resposta lenta deixava a sessão `idle in transaction` segurando locks; em
+    // 11/12/2026 foram 13 min, e o `alter table` da atualização que esperou atrás
+    // dela enfileirou e derrubou a produção inteira. O resultado entra no ctx do
+    // mesmo jeito, e o gate (síncrono) segue julgando na mesma posição da cadeia.
+    // Cercado por `tests/unit/before-send-ia-fora-da-transacao.test.ts`.
+    const semanticPromise = args.classifyPromiseSemantic
+      ? await args.classifyPromiseSemantic(bodyDoModelo)
+      : null;
+
     await client.query('begin');
     // Serialização por número: dois workers no MESMO channel_session esperam a vez.
     await client.query('select pg_advisory_xact_lock(hashtext($1))', [args.channelSessionId]);
@@ -1171,14 +1194,6 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     )
       throw new Error('reply_scope_mismatch');
 
-    // O campo `enforceInternalVocabulary` tem três estados no seam: AUSENTE nos
-    // envios determinísticos/humanos, `true` no texto normal do modelo e `false`
-    // somente no re-run do fail-safe do próprio modelo. A PRESENÇA, portanto, é
-    // o marcador estável de "este corpo foi escrito pela IA" sem fazer template,
-    // resposta aprovada ou aviso de código passarem por uma preferência de estilo.
-    const bodyDoModelo =
-      estilo !== null ? aplicarAjustesDeEstilo(args.body, estilo.ajustes) : args.body;
-
     const optedOut =
       args.optedOutThisTurn ||
       (await readStopFlags(
@@ -1212,12 +1227,6 @@ export async function runBeforeSend(args: RunBeforeSendArgs): Promise<BeforeSend
     );
     // org de fonte confiável (RunBeforeSendArgs.tenantId = organization_id do row do job) — regra dura nº 1.
     const promise = await loadPromiseTable(client, args.tenantId);
-    // Camada semântica (F4-02): recebe o MESMO corpo final de estilo que os gates
-    // determinísticos receberão. Se classificasse `args.body`, a cadeia julgaria
-    // uma frase diferente da que efetivamente pode chegar ao cliente.
-    const semanticPromise = args.classifyPromiseSemantic
-      ? await args.classifyPromiseSemantic(bodyDoModelo)
-      : null;
     // Disclosure (F4-05): template por ponteiro da org + detecção de 1º outbound via
     // send_ledger (só conta se há template — sem template o gate é no-op de qualquer forma).
     const disclosure = await loadDisclosureTemplate(client, args.tenantId);

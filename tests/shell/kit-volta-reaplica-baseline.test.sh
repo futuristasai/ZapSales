@@ -93,6 +93,7 @@ docker() {
       passo="$(sed -n "$(grep -c '^psql:' "$ORDEM")p" "$ROTEIRO")"
       case "$passo" in
         deadlock) printf 'ERROR:  deadlock detected\nDETAIL:  tabela_secreta\n' >&2; return 3 ;;
+        lock)     printf 'ERROR:  canceling statement due to lock timeout\n' >&2; return 3 ;;
         defeito)  printf 'ERROR:  column "tabela_secreta" does not exist\n' >&2; return 3 ;;
       esac ;;
     *"restart realtime"*) echo "restart-realtime" >> "$ORDEM" ;;
@@ -133,8 +134,13 @@ igual "defeito: uma passada só, e a volta também falhou (código 4)" \
 # volta ainda fala em deadlock. Cada passada é julgada pela própria saída.
 igual "deadlock e depois defeito: para no defeito, código 4" \
   "4|copiar_codigo psql:$ATUAL psql:$ATUAL up" "$(volta "$TMP/kit-parou.log" deadlock defeito ok)"
-igual "deadlock que insiste: três passadas, código 4" \
-  "4|copiar_codigo psql:$ATUAL psql:$ATUAL psql:$ATUAL up" "$(volta "$TMP/kit-parou.log" deadlock deadlock deadlock ok)"
+igual "deadlock que insiste: seis passadas, código 4" \
+  "4|copiar_codigo psql:$ATUAL psql:$ATUAL psql:$ATUAL psql:$ATUAL psql:$ATUAL psql:$ATUAL up" \
+  "$(volta "$TMP/kit-parou.log" deadlock deadlock deadlock deadlock deadlock deadlock ok)"
+
+echo "espera por lock estourada é passageira, como o deadlock (#405)"
+igual "um lock timeout e depois aplica" \
+  "3|copiar_codigo psql:$ATUAL psql:$ATUAL restart-realtime up" "$(volta "$TMP/kit-parou.log" lock ok)"
 
 echo "a saída do psql fica na VPS"
 volta "$TMP/kit-parou.log" defeito >/dev/null

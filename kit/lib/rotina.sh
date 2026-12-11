@@ -186,8 +186,10 @@ baseline_parou_no_meio() {
 }
 
 # Passadas e pausa da reaplicação (a pausa é variável para o teste não esperar).
-VOLTA_BASELINE_TENTATIVAS=3
-: "${ESPERA_DA_VOLTA_S:=5}"
+# Mesma janela do baseline da ida (kit/lib/stack.sh): passa dos 2 min de
+# `idle_in_transaction_session_timeout` do papel do worker (#405).
+VOLTA_BASELINE_TENTATIVAS=6
+: "${ESPERA_DA_VOLTA_S:=30}"
 
 # reaplicar_baseline_da_volta — aplica o baseline que está em $RAIZ (o da versão
 # para a qual se volta) e reinicia o tempo real, como o kit faz depois de todo
@@ -204,10 +206,11 @@ reaplicar_baseline_da_volta() {
   desta="$(mktemp)"
   while :; do
     codigo=0
-    (cd "$RAIZ" && docker compose exec -T db psql -U postgres -h localhost -d postgres -v ON_ERROR_STOP=1 -q) \
-      < "$RAIZ/supabase/baseline.sql" > "$desta" 2>&1 || codigo=$?
+    baseline_com_teto_de_espera "$RAIZ/supabase/baseline.sql" \
+      | (cd "$RAIZ" && docker compose exec -T db psql -U postgres -h localhost -d postgres -v ON_ERROR_STOP=1 -q) \
+      > "$desta" 2>&1 || codigo=$?
     passageiro=0
-    grep -q 'deadlock detected' "$desta" && passageiro=1
+    banco_desistiu_por_disputa "$desta" && passageiro=1
     { printf '== passada %s ==\n' "$tentativa"; cat "$desta"; } >> "$reg"
     [ "$codigo" = "0" ] && break
     if [ "$tentativa" -ge "$VOLTA_BASELINE_TENTATIVAS" ] || [ "$passageiro" = "0" ]; then

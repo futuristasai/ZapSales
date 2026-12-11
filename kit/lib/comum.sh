@@ -145,3 +145,34 @@ assinatura_padrao_do_webhook() {
     *) printf 'false' ;;
   esac
 }
+
+# ---- O baseline nunca enfileira o app inteiro (issue #405) ----------------
+#
+# O dump começa com `SET lock_timeout = 0;` — esperar lock PARA SEMPRE. Na
+# atualização o baseline roda com o app em uso, e uma DDL (`alter table …`) que
+# espera um lock entra na fila com pedido EXCLUSIVO: toda consulta que chega
+# depois na mesma tabela espera atrás dela, inclusive a do PostgREST. Em
+# 11/12/2026 uma transação do worker parada havia 13 min segurou o
+# `alter table crm_proposals` do baseline, e a produção inteira respondeu
+# "Erro interno" por 14 minutos.
+#
+# Com teto, a DDL que não consegue o lock em poucos segundos DESISTE (o app
+# espera no máximo esse tempo) e o baseline, que é idempotente, roda de novo
+# depois de uma pausa — a mesma receita do deadlock.
+: "${BASELINE_LOCK_TIMEOUT:=5s}"
+
+# baseline_com_teto_de_espera ARQUIVO — o baseline com o teto de espera por
+# lock no lugar do `0` do dump. Só a linha EXATA do cabeçalho muda: sem ela o
+# arquivo sai igual, e quem cobra que ela existe é
+# tests/shell/kit-aplicar-schema.test.sh.
+baseline_com_teto_de_espera() {
+  sed "s/^SET lock_timeout = 0;\$/SET lock_timeout = '$BASELINE_LOCK_TIMEOUT';/" "$1"
+}
+
+# banco_desistiu_por_disputa ARQUIVO — verdadeiro quando a saída de erro do
+# psql diz que o banco DESISTIU por disputa com outra sessão, e não por defeito
+# do que foi pedido: deadlock, ou o teto de espera por lock acima. A mensagem é
+# a do servidor, em inglês — a imagem do banco nasce com `lc_messages` em inglês.
+banco_desistiu_por_disputa() {
+  grep -qE 'deadlock detected|canceling statement due to lock timeout' "$1"
+}
