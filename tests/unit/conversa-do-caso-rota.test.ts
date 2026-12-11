@@ -23,6 +23,7 @@ import { getRequestPool } from "@/lib/agent-engine/db/request-pool";
 import { audit } from "@/lib/audit";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { responderSobreOCaso } from "@/lib/agent-engine/agent/conversa-do-caso";
+import { requestTurnDeps } from "@/lib/agent-engine/agent/request-deps";
 import { fail } from "@/lib/api/wrappers";
 import { ROLE_RANK, type AuthUser, type Role } from "@/lib/auth/types";
 import { LlmNotConfiguredError } from "@/lib/agent-engine/edge/llm/run-model-call";
@@ -40,7 +41,7 @@ vi.mock("@/lib/agent-engine/agent/conversa-do-caso", () => ({
   responderSobreOCaso: vi.fn(),
 }));
 vi.mock("@/lib/agent-engine/agent/request-deps", () => ({
-  requestTurnDeps: () => ({ llmCfg: { anthropicApiKey: "k" }, log: undefined, registry: undefined }),
+  requestTurnDeps: vi.fn(() => ({ llmCfg: { anthropicApiKey: "k" }, log: undefined, registry: undefined })),
 }));
 vi.mock("@/lib/agent-engine/agent/conversa-do-caso/persona", async (original) => ({
   ...(await original<Record<string, unknown>>()),
@@ -113,7 +114,7 @@ function sessaoComVisibilidade(visiveis: string[], mensagens: unknown[] = []) {
  * O pool, respondendo por FORMA de consulta. Registra tudo que foi executado —
  * é como os casos de "zero linhas novas em X" medem EFEITO e não chamada.
  */
-function poolFalso(over: { caso?: Record<string, unknown> | null; contato?: Record<string, unknown>; jaPerguntou?: number; inserirLanca?: { code: string } } = {}) {
+function poolFalso(over: { caso?: Record<string, unknown> | null; contato?: Record<string, unknown>; jaPerguntou?: number; inserirLanca?: { code: string }; credencialDaOrg?: boolean } = {}) {
   const queries: Array<{ sql: string; params: unknown[] }> = [];
   const caso =
     over.caso === undefined
@@ -145,6 +146,9 @@ function poolFalso(over: { caso?: Record<string, unknown> | null; contato?: Reco
     }
     if (/from agent_case_chat_messages/.test(sql)) return { rows: [] };
     if (/from organizations/.test(sql)) return { rows: [{ timezone: "America/Sao_Paulo" }] };
+    if (/from ai_provider_credentials/.test(sql)) {
+      return { rows: [{ tem: over.credencialDaOrg ?? false }] };
+    }
     return { rows: [] };
   });
   vi.mocked(getRequestPool).mockReturnValue({ query } as unknown as ReturnType<typeof getRequestPool>);
@@ -399,6 +403,52 @@ describe("GET", () => {
     sessaoComVisibilidade([CONV_ID]);
     poolFalso();
     expect((await get(`http://localhost/api/v1/ai/cases/${CASE_ID}/chat?antes=ontem`)).status).toBe(422);
+  });
+
+  describe("`ia_configurada` — a mesma escada da chamada (org → instalação)", () => {
+    // O defeito: o GET olhava SÓ as chaves do `.env`. Quem cadastrou a chave em
+    // IA › Provedores — o caminho que a própria tela ensina — via "Nenhum
+    // provedor de IA está configurado" e o campo de pergunta sumia, embora a
+    // chamada (`resolveOrgLlmConfig`) usasse a credencial da organização.
+    function semChaveNaInstalacao() {
+      vi.mocked(requestTurnDeps).mockReturnValueOnce({
+        llmCfg: {},
+        log: undefined,
+        registry: undefined,
+      } as unknown as ReturnType<typeof requestTurnDeps>);
+    }
+    async function estado() {
+      const r = await get();
+      expect(r.status).toBe(200);
+      return ((await r.json()) as { data: { estado: Record<string, unknown> } }).data.estado;
+    }
+
+    it("credencial da ORGANIZAÇÃO, sem chave no `.env`: verdadeiro", async () => {
+      semChaveNaInstalacao();
+      sessaoComVisibilidade([CONV_ID]);
+      const { queries } = poolFalso({ credencialDaOrg: true });
+      expect((await estado()).ia_configurada).toBe(true);
+      // A pergunta é escopada pela org e só conta chave ATIVA e VALIDADA —
+      // as mesmas condições de `resolveOrgLlmConfig`.
+      const q = queries.find((x) => /from ai_provider_credentials/.test(x.sql));
+      expect(q?.params).toEqual([ORG_ID]);
+      expect(q?.sql).toMatch(/is_active/);
+      expect(q?.sql).toMatch(/validated_at is not null/);
+    });
+
+    it("nem credencial da organização nem chave no `.env`: falso", async () => {
+      semChaveNaInstalacao();
+      sessaoComVisibilidade([CONV_ID]);
+      poolFalso({ credencialDaOrg: false });
+      expect((await estado()).ia_configurada).toBe(false);
+    });
+
+    it("chave no `.env`: verdadeiro, sem perguntar ao banco", async () => {
+      sessaoComVisibilidade([CONV_ID]);
+      const { queries } = poolFalso({ credencialDaOrg: false });
+      expect((await estado()).ia_configurada).toBe(true);
+      expect(queries.some((x) => /from ai_provider_credentials/.test(x.sql))).toBe(false);
+    });
   });
 
   it("DEGRADAÇÃO HONESTA: pool fora do ar devolve as mensagens e `caso_obsoleto: null`", async () => {
