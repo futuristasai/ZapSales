@@ -8,6 +8,20 @@ Se você roda o ZapSales numa VPS, **leia a seção da versão para a qual está
 
 ## [Não lançado]
 
+## [1.10.2] — 2026-12-11
+
+### Corrigido
+
+- **"Conversar sobre o caso" reconhece a IA configurada em Provedores de IA** No painel **Conversar sobre o caso**, em Aguardando Humano, a tela dizia "Nenhum provedor de IA está
+  configurado" e escondia o campo de pergunta mesmo quando a empresa já tinha um provedor ativo e
+  validado em **IA › Provedores**. A tela só reconhecia a chave colocada na instalação do servidor.
+
+  Agora ela reconhece também os provedores cadastrados pela empresa, do mesmo jeito que a IA já fazia na
+  hora de responder. Quando alguém cadastra um provedor, o campo de pergunta aparece sozinho em alguns
+  segundos, sem recarregar a página.
+
+  Não é preciso fazer nada.
+
 ## [1.10.1] — 2026-12-07
 
 ### Alterado
@@ -704,7 +718,8 @@ Se você roda o ZapSales numa VPS, **leia a seção da versão para a qual está
 - **A trava de licença passa a valer nas instalações novas.** Se uma compra é reembolsada ou sofre chargeback, o servidor de licenças bloqueia a licença e a instalação **ativada** com ela deixa de operar. Os dados continuam preservados, e login, exportação dos próprios dados e a tela de Licença seguem liberados. Instalação que nunca foi ativada funciona como uso não comercial. Quem quiser que a trava só observe roda `sudo kit/licenca-modo.sh sombra`.
 - **A licença do ZapSales é a PolyForm Noncommercial, com licença comercial para uso em empresa** (antes era MIT). Veja `LICENSING.md`.
 
-[Não lançado]: https://github.com/futuristasai/ZapSales/compare/v1.10.1...HEAD
+[Não lançado]: https://github.com/futuristasai/ZapSales/compare/v1.10.2...HEAD
+[1.10.2]: https://github.com/futuristasai/ZapSales/compare/v1.10.1...v1.10.2
 [1.10.1]: https://github.com/futuristasai/ZapSales/compare/v1.10.0...v1.10.1
 [1.10.0]: https://github.com/futuristasai/ZapSales/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/futuristasai/ZapSales/compare/v1.8.0...v1.9.0
