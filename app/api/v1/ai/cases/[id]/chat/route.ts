@@ -245,7 +245,6 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
         `select is_blocked, is_anonymized from contacts where organization_id = $1 and id = $2`,
         [c.orgId, caso.contact_id],
       );
-      const cfg = requestTurnDeps().llmCfg;
       estado = {
         caso_obsoleto: await casoEstaObsoleto(pool, c.orgId, caso.context_snapshot),
         contato_bloqueado: contato[0]?.is_blocked ?? null,
@@ -254,7 +253,7 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
         // Sem chave de IA a tela não oferece o clique: numa instalação fresca,
         // um botão que sempre falha é pior que um botão ausente com a frase que
         // diz onde configurar.
-        ia_configurada: Boolean(cfg.anthropicApiKey || cfg.openaiApiKey || cfg.openrouterApiKey),
+        ia_configurada: await iaEstaConfigurada(pool, c.orgId),
       };
     }
   } catch (erro) {
@@ -266,6 +265,36 @@ export async function GET(req: NextRequest, ctx: Ctx): Promise<Response> {
   }
 
   return ok({ mensagens: mensagens ?? [], persona, estado }, { requestId });
+}
+
+/**
+ * Há chave de IA que a chamada conseguiria usar? A MESMA escada de
+ * `resolveOrgLlmConfig`: credencial da ORGANIZAÇÃO (ativa e validada, em
+ * `ai_provider_credentials` — o que IA › Provedores grava) e, sem ela, a chave
+ * da INSTALAÇÃO no `.env`.
+ *
+ * Olhar só o `.env` era o defeito: quem configurou a IA pela tela — o caminho
+ * que o próprio aviso ensina — via "Nenhum provedor de IA está configurado" e
+ * perdia o campo de pergunta, embora a chamada funcionasse com a chave dela.
+ *
+ * Não confere o provedor do modelo do agente do caso, de propósito: errar para
+ * o lado de MOSTRAR o campo custa, no pior caso, a frase de `llm_not_configured`
+ * depois do clique; errar para o lado de esconder custa a funcionalidade.
+ */
+async function iaEstaConfigurada(
+  pool: ReturnType<typeof getRequestPool>,
+  orgId: string,
+): Promise<boolean> {
+  const cfg = requestTurnDeps().llmCfg;
+  if (cfg.anthropicApiKey || cfg.openaiApiKey || cfg.openrouterApiKey) return true;
+  const { rows } = await pool.query<{ tem: boolean }>(
+    `select exists (
+       select 1 from ai_provider_credentials
+        where organization_id = $1 and is_active and validated_at is not null
+     ) as tem`,
+    [orgId],
+  );
+  return rows[0]?.tem === true;
 }
 
 /** `true`/`false` quando dá para saber; `null` quando não dá. */
