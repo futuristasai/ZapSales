@@ -201,6 +201,12 @@ create extension if not exists vector with schema public;
 create extension if not exists citext with schema public;
 create extension if not exists pg_trgm with schema public;
 SQL
+  # O banco que veio do ZapSales Lite (issue #8 do Lite) traz as travas dos limites dele: saem antes do
+  # baseline, e numa instalação que nunca foi Lite o arquivo não faz nada (o porquê está no cabeçalho dele).
+  # No kit do PRÓPRIO Lite (que traz kit/lib/lite.sh) as travas são dele, e este passo não roda.
+  if [ ! -f "$RAIZ/kit/lib/lite.sh" ]; then
+    psql_db < "$RAIZ/kit/sql/retirar-travas-do-lite.sql" || return 1
+  fi
   aplicar_baseline || return 1
 
   # Sem a chave, `fn_encrypt_oauth` recusa salvar qualquer segredo de

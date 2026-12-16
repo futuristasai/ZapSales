@@ -144,6 +144,26 @@ O passo a passo do R2 e da restauração está em [`backup-e-restauracao.md`](./
 Rode o mesmo comando do começo. Ele traz a versão nova e reinstala por cima, sem perguntar de
 novo (o `.env` lembra as respostas) e sem perder nada: antes de mexer no banco ele faz um backup.
 
+## Vindo do ZapSales Lite
+
+Comprou o ZapSales e a VPS roda o Lite? Rode o mesmo comando do começo, na mesma VPS. Ele
+reconhece o Lite e pede o e-mail e o código da transação da compra do ZapSales (os dois estão no
+e-mail da Hotmart; o código começa com `HP`). Para rodar sem terminal, passe os dois por
+variável: `ZAPSALES_LICENCA_EMAIL` e `ZAPSALES_LICENCA_TRANSACAO`.
+
+1. **A compra é ativada antes de qualquer troca.** O servidor de licenças passa esta instalação
+   do Lite para a licença do ZapSales. Se a compra for recusada (reembolsada, já usada em outra
+   VPS) ou faltar conexão, o comando para e o Lite continua funcionando como estava.
+2. **A pasta do Lite é guardada** em `/var/backups/zapsales/lite-<data>`, e a do ZapSales entra
+   no lugar, em `/opt/zapsales`.
+3. **A instalação segue como uma atualização:** backup do banco, imagens novas e o banco do
+   ZapSales aplicado por cima. Os limites do Lite (dois agentes, dois números, três pessoas)
+   saem do banco nesse passo; organização, equipe, contatos, conversas, mensagens, agentes,
+   conhecimento, agenda e números conectados ficam.
+
+O resumo no fim mostra a linha `Upgrade:` com o caminho da pasta guardada do Lite. A partir daí,
+atualizar é como em qualquer instalação do ZapSales.
+
 ## Se algo der errado
 
 O kit para com um ✖ vermelho e uma frase dizendo o que fazer. Os casos mais comuns:

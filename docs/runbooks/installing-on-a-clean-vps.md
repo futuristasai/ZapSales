@@ -146,6 +146,26 @@ Run the same command from the beginning. It brings the new version and reinstall
 without asking again (the `.env` remembers the answers) and without losing anything: it takes a
 backup before touching the database.
 
+## Coming from ZapSales Lite
+
+Bought ZapSales and the VPS runs Lite? Run the same command from the beginning, on the same VPS.
+It recognizes Lite and asks for the e-mail and the transaction code of the ZapSales purchase (both
+are in the Hotmart e-mail; the code starts with `HP`). To run without a terminal, pass both as
+variables: `ZAPSALES_LICENCA_EMAIL` and `ZAPSALES_LICENCA_TRANSACAO`.
+
+1. **The purchase is activated before anything is swapped.** The license server moves this Lite
+   installation to the ZapSales license. If the purchase is refused (refunded, already used on
+   another VPS) or there is no connection, the command stops and Lite keeps working as it was.
+2. **The Lite folder is kept** in `/var/backups/zapsales/lite-<date>`, and the ZapSales folder
+   takes its place in `/opt/zapsales`.
+3. **The installation then runs as an update:** database backup, new images and the ZapSales
+   database applied on top. The Lite limits (two agents, two numbers, three people) leave the
+   database in this step; organization, team, contacts, conversations, messages, agents,
+   knowledge, calendar and connected numbers stay.
+
+The summary at the end shows an `Upgrade:` line with the path of the kept Lite folder. From then
+on, updating works like any ZapSales installation.
+
 ## If something goes wrong
 
 The kit stops with a red ✖ and a sentence saying what to do. The most common cases:

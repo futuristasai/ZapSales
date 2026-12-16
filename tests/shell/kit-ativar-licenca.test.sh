@@ -31,6 +31,12 @@ mkdir -p "$TMP/bin" "$TMP/raiz" "$TMP/logs" "$TMP/estado"
 cat > "$TMP/bin/docker" <<'FALSO'
 #!/usr/bin/env bash
 # `docker compose exec …` (2º argumento) é a pergunta "já está ativada?"; `docker compose run …` é a ativação.
+# Os outros comandos (o fim do upgrade do Lite: logout, imagens) ficam registrados em $FAKE_DIR/outros.
+case "${1:-}" in
+  logout|image) printf '%s\n' "$*" >> "$FAKE_DIR/outros"
+    [ "${1:-}${2:-}" != "imagels" ] || printf '%s\n' "${FAKE_IMAGENS_DO_LITE:-}"
+    exit 0 ;;
+esac
 case "${2:-}" in
   exec) printf '%s\n' "${FAKE_ATIVADA:-0}"; exit 0 ;;
   run)
@@ -199,6 +205,48 @@ printf '%s\n%s\n' "$EMAIL" "$CODIGO" > "$TMP/estado/licenca-compra"
 caso 0 "LICENCA=ativada:temporario" 0
 igual "sem nada configurado, o arquivo padrão em \$ESTADO/licenca-compra é lido" "sim" "$(foi_chamado && echo sim || echo nao)"
 rm -f "$TMP/estado/licenca-compra" "$COMPRA"
+
+echo "6d. veio do ZapSales Lite (issue #8 do Lite): a licença do Lite gravada não conta como ativada"
+# O kit/obter.sh deixa a MARCA ao trocar o Lite pelo ZapSales. O banco do Lite já tem uma ativação (a do
+# Lite); pular a ativação ali deixaria o ZapSales rodando com a licença do Lite.
+MARCA="$TMP/estado/upgrade-do-lite"
+CASA_AGENTE="$TMP/agente"
+semear_upgrade() {
+  printf 'versao_do_lite=1.2.0\ncopia=/var/backups/zapsales/lite-x\n' > "$MARCA"
+  mkdir -p "$CASA_AGENTE/versoes/v1.2.0" "$CASA_AGENTE/rodadas"
+  printf '{"tag_name": "v1.2.0"}\n' > "$CASA_AGENTE/release.json"
+  printf 'ok\n' > "$CASA_AGENTE/release.estado"
+  date +%s > "$CASA_AGENTE/release.ok-em"
+  printf 'sha256:x\n' > "$CASA_AGENTE/pacote.id"
+  printf 'pedido\n' > "$CASA_AGENTE/rodadas/r1.desfecho"
+}
+semear_upgrade
+caso 0 "LICENCA=ativada:temporario" 1 ZAPSALES_LICENCA_EMAIL="$EMAIL" ZAPSALES_LICENCA_TRANSACAO="$CODIGO" \
+  ZAPSALES_CASA_DO_AGENTE="$CASA_AGENTE" FAKE_IMAGENS_DO_LITE="sha256:aaa"
+igual "já ativada pelo Lite, mas veio do Lite: o worker É chamado" "sim" "$(foi_chamado && echo sim || echo nao)"
+contem "a compra do ZapSales chega ao worker" "email=$EMAIL" "$TMP/fake/ambiente"
+contem "diz que a licença do Lite dá lugar à do ZapSales" "ZapSales Lite" "$TMP/saida"
+igual "ativada: o upgrade termina e a marca sai" "nao" "$([ -e "$MARCA" ] && echo sim || echo nao)"
+contem "o login do Docker no servidor de imagens do Lite sai" "logout licencas.futuristas.app" "$TMP/fake/outros"
+contem "as imagens do Lite saem do disco" "image rm sha256:aaa" "$TMP/fake/outros"
+igual "a memória do programa do servidor sobre a versão do Lite sai (release)" "nao" \
+  "$([ -e "$CASA_AGENTE/release.json" ] || [ -e "$CASA_AGENTE/release.ok-em" ] || [ -e "$CASA_AGENTE/pacote.id" ] && echo sim || echo nao)"
+igual "e os pacotes do Lite guardados por ele" "nao" "$([ -e "$CASA_AGENTE/versoes" ] && echo sim || echo nao)"
+igual "o histórico das rodadas fica" "sim" "$([ -e "$CASA_AGENTE/rodadas/r1.desfecho" ] && echo sim || echo nao)"
+contem "a tela diz que a troca terminou" "ZapSales Lite → ZapSales" "$TMP/saida"
+
+semear_upgrade
+caso 10 "LICENCA=recusada:compra_nao_encontrada" 1 ZAPSALES_LICENCA_EMAIL="$EMAIL" ZAPSALES_LICENCA_TRANSACAO="$CODIGO" \
+  ZAPSALES_CASA_DO_AGENTE="$CASA_AGENTE"
+igual "recusada: a marca FICA (a próxima rodada tenta de novo)" "sim" "$([ -e "$MARCA" ] && echo sim || echo nao)"
+igual "recusada: nada do Lite é limpo" "nao" "$([ -s "$TMP/fake/outros" ] && echo sim || echo nao)"
+igual "recusada: pendente" "10" "$(cat "$TMP/fake/licenca-rc")"
+
+caso 0 "" 1 ZAPSALES_CASA_DO_AGENTE="$CASA_AGENTE"
+igual "veio do Lite e sem a compra: pendente (12), nunca 'já ativada'" "12" "$(cat "$TMP/fake/licenca-rc")"
+ausente "e não diz que já está ativada" "já ativada" "$TMP/saida"
+igual "a marca fica" "sim" "$([ -e "$MARCA" ] && echo sim || echo nao)"
+rm -f "$MARCA"; rm -rf "$CASA_AGENTE"
 
 echo "6c. a régua que pede de novo no terminal"
 validar() { env -i PATH="$PATH" bash -c '. "$1"; "$2" "$3"' _ kit/lib/licenca.sh "$1" "$2" >/dev/null 2>&1 && echo sim || echo nao; }
