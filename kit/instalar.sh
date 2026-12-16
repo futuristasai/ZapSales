@@ -83,6 +83,15 @@ mkdir -p "$ESTADO" "$LOGS"
 chmod 700 "$ESTADO"
 exec 9>/run/zapsales-kit.lock
 flock -n 9 || falha "Outra execução do kit está em andamento."
+# Upgrade do ZapSales Lite (issue #8 do Lite): o kit/obter.sh trocou o pacote do Lite por este código e
+# deixou a marca. O resto é uma atualização comum (cópia do banco e baseline por cima); o que muda é a
+# licença, que passa a ser a do ZapSales (kit/lib/licenca.sh), e as travas dos limites do Lite, que saem
+# antes do baseline (kit/lib/stack.sh). A marca sai quando a licença do ZapSales é ativada.
+COPIA_DO_LITE="$(sed -n 's/^copia=//p' "$ESTADO/upgrade-do-lite" 2>/dev/null || true)"
+if [ -f "$ESTADO/upgrade-do-lite" ]; then
+  passo "Upgrade: do ZapSales Lite para o ZapSales"
+  msg "  os dados ficam; a licença passa a ser a da compra do ZapSales."
+fi
 
 # ─── 1. A máquina ────────────────────────────────────────────────────────────
 
@@ -767,6 +776,7 @@ resumo() {
   msg "  Atualizar:  curl -fsSL https://zapinstalador.futuristas.app/obter.sh | sudo bash"
   msg "              (ou traga o código novo para $RAIZ e rode este kit de novo)"
   msg "  Backup:     sudo $KIT/backup.sh status"
+  [ -z "$COPIA_DO_LITE" ] || msg "  Upgrade:    o ZapSales Lite deu lugar ao ZapSales, com os dados. O pacote do Lite ficou em $COPIA_DO_LITE"
 }
 
 verificar_maquina

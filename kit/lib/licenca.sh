@@ -27,6 +27,37 @@ licenca_ja_ativada() {
   [ "$(sql_valor "select count(*) from public.platform_licenca where ativada_em is not null")" = "1" ]
 }
 
+# ─── Veio do ZapSales Lite (issue #8 do zapsales-lite) ───────────────────────
+#
+# O kit/obter.sh troca o Lite pelo ZapSales na mesma VPS mantendo o banco, e deixa esta MARCA. O banco do
+# Lite já tem uma ativação — a da licença do LITE —, então `licenca_ja_ativada` diria "nada a fazer" e o
+# ZapSales seguiria com a licença do Lite. Com a marca, a compra do ZapSales é ativada mesmo assim (o
+# servidor de licenças passa a instalação, com o mesmo identificador, para a licença do ZapSales), e só
+# depois de ativada o upgrade termina: a marca sai, e as sobras do Lite também (o login do Docker no
+# servidor de imagens do Lite, as imagens dele e o que o programa do servidor lembrava da versão do Lite).
+# Enquanto a ativação não sai, a marca fica: a próxima rodada do kit, ou o kit/ativar-licenca.sh, tenta de novo.
+LITE_PORTEIRO=licencas.futuristas.app
+
+marca_do_lite() { printf '%s\n' "${ESTADO:-/etc/zapsales}/upgrade-do-lite"; }
+veio_do_lite() { [ -f "$(marca_do_lite)" ]; }
+
+# concluir_upgrade_do_lite — só depois da ativação da compra do ZapSales. Cada passo é de limpeza:
+# nenhum deles falha a instalação.
+concluir_upgrade_do_lite() {
+  local casa="${ZAPSALES_CASA_DO_AGENTE:-/var/lib/zapsales/agente}" imagem
+  docker logout "$LITE_PORTEIRO" >/dev/null 2>&1 || true
+  # Nenhum contêiner usa mais as imagens do Lite (o `up -d` já subiu as do ZapSales): só ocupam disco.
+  for imagem in $(docker image ls -q --filter "reference=$LITE_PORTEIRO/futuristasai/*" 2>/dev/null | sort -u); do
+    docker image rm "$imagem" >/dev/null 2>&1 || true
+  done
+  # O programa do servidor guardava a última versão do LITE (e os pacotes dela): esquecidos, ele pergunta
+  # ao GitHub do ZapSales na próxima batida. O histórico das rodadas (rodadas/) fica.
+  rm -rf "${casa:?}/versoes"
+  rm -f "$casa/release.json" "$casa/release.estado" "$casa/release.ok-em" "$casa/pacote.id" "$casa"/notas-v*.md
+  rm -f "$(marca_do_lite)"
+  msg "  ZapSales Lite → ZapSales: concluído. Os dados ficaram, e a licença agora é a do ZapSales."
+}
+
 # A mesma régua do app (lib/licenca/ativar-kit.ts); aqui serve para pedir de novo antes de gastar uma chamada.
 licenca_email_ok() { [[ "${1:-}" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]]; }
 licenca_codigo_ok() { [[ "${1:-}" =~ ^[A-Za-z0-9_-]{4,64}$ ]]; }
@@ -111,7 +142,9 @@ ativar_licenca_da_compra() {
   # Exportadas pelo operador, elas herdariam para TODO filho do kit (proxy, backup, implantação). Daqui em
   # diante só a chamada ao worker as vê, pelo prefixo de uma única linha.
   unset ZAPSALES_LICENCA_EMAIL ZAPSALES_LICENCA_TRANSACAO
-  if licenca_ja_ativada; then
+  if veio_do_lite; then
+    msg "  esta instalação veio do ZapSales Lite: a licença dele dá lugar à da compra do ZapSales."
+  elif licenca_ja_ativada; then
     LICENCA_EMAIL=""; LICENCA_TRANSACAO=""
     msg "  já ativada — nada a fazer (rodar o kit de novo nunca pede a compra outra vez)."
     return 0
@@ -141,6 +174,11 @@ ativar_licenca_da_compra() {
   [ -n "$saida" ] || saida="LICENCA=falhou:sem_resposta"
   LICENCA_RC="$rc"
   licenca_desfecho "$saida"
+  # Só a ativação confirmada encerra o upgrade do Lite (o código de saída E a linha: o worker pode sair
+  # com 0 sem ter gravado nada).
+  if [ "$rc" -eq 0 ] && [[ "$saida" == LICENCA=ativada:* ]] && veio_do_lite; then
+    concluir_upgrade_do_lite
+  fi
   return 0
 }
 

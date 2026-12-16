@@ -44,6 +44,7 @@ mkdir -p "$RAIZ/supabase" "$RAIZ/kit/sql"
 printf 'INTEGRATIONS_OAUTH_ENCRYPTION_KEY=chave\nAGENT_WORKER_DB_PASSWORD=senha\n' > "$RAIZ/.env"
 printf -- '-- BASELINE-DE-TESTE\nselect 1;\n' > "$RAIZ/supabase/baseline.sql"
 printf -- '-- PAPEL-DO-WORKER\n' > "$RAIZ/kit/sql/papel-do-worker.sql"
+printf -- '-- TRAVAS-DO-LITE\n' > "$RAIZ/kit/sql/retirar-travas-do-lite.sql"
 
 # O `psql` de mentira. Lê a entrada como o de verdade, reconhece o baseline pelo
 # marcador e obedece ao ROTEIRO: uma palavra por chamada do baseline —
@@ -55,12 +56,13 @@ printf -- '-- PAPEL-DO-WORKER\n' > "$RAIZ/kit/sql/papel-do-worker.sql"
 ROTEIRO="$TMP/roteiro"
 CHAMADAS="$TMP/chamadas"
 DEPOIS="$TMP/depois"
+ORDEM="$TMP/ordem"
 psql_falso() {
   local entrada passo
   entrada="$(cat)"
   case "$entrada" in
     *BASELINE-DE-TESTE*)
-      echo x >> "$CHAMADAS"
+      echo x >> "$CHAMADAS"; echo baseline >> "$ORDEM"
       passo="$(sed -n "$(wc -l < "$CHAMADAS" | tr -d ' ')p" "$ROTEIRO")"
       case "$passo" in
         deadlock)
@@ -73,6 +75,9 @@ psql_falso() {
           printf 'ERROR:  canceling statement due to lock timeout\n' >&2
           return 3 ;;
       esac ;;
+    *TRAVAS-DO-LITE*)
+      echo travas >> "$ORDEM"
+      [ "${TRAVAS_FALHAM:-}" != "1" ] || { printf 'ERROR:  permission denied for schema lite_limites\n' >&2; return 3; } ;;
     *) echo x >> "$DEPOIS" ;;
   esac
   return 0
@@ -85,7 +90,7 @@ BASELINE_ESPERA_S=0
 # que desliga o `set -e` dentro da função) e imprime "código chamadas-do-baseline".
 rodar() {
   printf '%s\n' "$@" > "$ROTEIRO"
-  : > "$CHAMADAS"; : > "$DEPOIS"
+  : > "$CHAMADAS"; : > "$DEPOIS"; : > "$ORDEM"
   local codigo=0
   aplicar_schema >/dev/null 2>"$TMP/erros" || codigo=$?
   printf '%s %s' "$codigo" "$(wc -l < "$CHAMADAS" | tr -d ' ')"
@@ -156,6 +161,26 @@ igual "erro de schema não é passageiro" "nao" "$(erro_passageiro_do_banco "$TM
 igual "aviso sem erro não é passageiro" "nao" "$(erro_passageiro_do_banco "$TMP/e4" && echo sim || echo nao)"
 printf 'psql:<stdin>:9131: ERROR:  canceling statement due to lock timeout\n' > "$TMP/e5"
 igual "lock timeout é passageiro" "sim" "$(erro_passageiro_do_banco "$TMP/e5" && echo sim || echo nao)"
+
+echo "upgrade do ZapSales Lite (issue #8 do Lite): as travas dos limites saem ANTES do baseline"
+# O banco do Lite tem um schema `lite_limites` com gatilhos que recusam o 3º agente, o 3º número, a 4ª pessoa
+# e a 2ª empresa. O ZapSales não os tem; sem tirá-los, quem pagou o upgrade continuaria limitado.
+rodar ok >/dev/null
+igual "o kit do ZapSales tira as travas, uma vez, antes do baseline" "travas baseline" "$(paste -sd' ' "$ORDEM")"
+r="$(TRAVAS_FALHAM=1 rodar ok)"
+igual "se tirar as travas falha, aplicar_schema devolve falha e o baseline nem roda" "falhou 0" \
+  "$([ "${r%% *}" != "0" ] && echo falhou || echo engoliu) ${r##* }"
+mkdir -p "$RAIZ/kit/lib" && : > "$RAIZ/kit/lib/lite.sh"
+rodar ok >/dev/null
+igual "no kit do Lite (que traz kit/lib/lite.sh) as travas são dele: não saem" "baseline" "$(paste -sd' ' "$ORDEM")"
+rm -f "$RAIZ/kit/lib/lite.sh"
+TRAVAS=kit/sql/retirar-travas-do-lite.sql
+verdade_sql() { if grep -qiE -- "$2" "$TRAVAS"; then ok "$1"; else nok "$1 — não achei [$2] em $TRAVAS"; fi; }
+verdade_sql "o SQL derruba o schema das travas inteiro (os gatilhos dependem da função)" \
+  '^drop schema if exists lite_limites cascade;$'
+contem_sql() { if grep -qF -- "$2" "$TRAVAS"; then ok "$1"; else nok "$1 — não achei [$2] em $TRAVAS"; fi; }
+contem_sql "e apaga o registro dos gatilhos no baseline_objetos" "delete from private.baseline_objetos where nome like 'lite\\_limite\\_%';"
+verdade_sql "só se o registro existir (banco anterior a ele)" "to_regclass\('private\.baseline_objetos'\) is not null"
 
 echo "o kit chama aplicar_schema de um jeito que a falha alcança"
 # A restauração chamava `aplicar_schema` solto, dentro de uma função: basta
