@@ -4,7 +4,16 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { GOV_ORG, lastLine, seedGov, sql } from "./gov-helpers";
+import {
+  GOV_ADMIN,
+  GOV_CONTACT_1,
+  GOV_CONV_UNASSIGNED,
+  GOV_ORG,
+  GOV_SESSION,
+  lastLine,
+  seedGov,
+  sql,
+} from "./gov-helpers";
 
 /**
  * O UPGRADE DO LITE TIRA AS TRAVAS DO BANCO E NÃO TOCA NOS DADOS.
@@ -26,8 +35,8 @@ import { GOV_ORG, lastLine, seedGov, sql } from "./gov-helpers";
  *
  * As travas abaixo reproduzem a forma do `supabase/lite-limites.sql` do Lite
  * (função com o mesmo nome, mesmos argumentos, mesmo errcode, gatilhos pelo
- * mesmo `fn_garantir_gatilho`). O gatilho de `organizations` fica de fora:
- * com ele o `seedGov` deste arquivo, que cria a organização, não rodaria.
+ * mesmo `fn_garantir_gatilho`), os quatro: o de `organizations` entra depois do
+ * `seedGov`, que cria a organização, como no Lite (a organização nasce antes do limite).
  */
 
 const BASELINE = readFileSync(join(process.cwd(), "supabase", "baseline.sql"), "utf8");
@@ -46,11 +55,16 @@ declare
   v_novo jsonb := to_jsonb(new);
   v_total int;
 begin
-  if v_novo ->> v_coluna is not null then
-    return new;
+  if tg_table_name = 'organizations' then
+    -- Uma empresa por instalação: conta todas.
+    select count(*) into v_total from public.organizations;
+  else
+    if v_novo ->> v_coluna is not null then
+      return new;
+    end if;
+    execute format('select count(*) from public.%I where organization_id = $1 and %I is null', tg_table_name, v_coluna)
+      into v_total using (v_novo ->> 'organization_id')::uuid;
   end if;
-  execute format('select count(*) from public.%I where organization_id = $1 and %I is null', tg_table_name, v_coluna)
-    into v_total using (v_novo ->> 'organization_id')::uuid;
   if v_total >= v_limite then
     raise exception 'lite_limit_reached' using errcode = 'LT001',
       detail = format('recurso=%s;limite=%s', v_recurso, v_limite);
@@ -73,12 +87,35 @@ CREATE OR REPLACE TRIGGER "lite_limite_pessoas" BEFORE INSERT OR UPDATE OF "revo
 $zps_def$); end $zps$;
 `;
 
+/** O 4º gatilho vai depois do `seedGov`: no Lite, a organização nasce antes do limite valer para ela. */
+const TRAVA_DA_ORGANIZACAO = `
+do $zps$ begin perform public.fn_garantir_gatilho('public.organizations', 'lite_limite_organizacoes', $zps_def$
+CREATE OR REPLACE TRIGGER "lite_limite_organizacoes" BEFORE INSERT ON "public"."organizations" FOR EACH ROW EXECUTE FUNCTION "lite_limites"."recusar_acima_do_limite"('organizacoes', '1', '');
+$zps_def$); end $zps$;
+`;
+
+const AGENTE = "dddddddd-2222-4000-8000-000000000001";
+const ORGANIZACAO_NOVA = "dddddddd-3333-4000-8000-000000000001";
+
+/** O acervo de um Lite em uso, além do que o `seedGov` já põe: agente, conhecimento, mensagem e agenda. */
+const ACERVO_DO_LITE = `
+insert into public.ai_agents (id, organization_id, name, system_prompt, kind, is_default)
+  values ('${AGENTE}', '${GOV_ORG}', 'Atendente do Lite', 'p', 'mcp_agent', false);
+insert into public.ai_knowledge_sources (organization_id, agent_id, source_type, name, status, is_active)
+  values ('${GOV_ORG}', '${AGENTE}', 'documento', 'Catálogo', 'ready', true);
+insert into public.messages
+  (organization_id, conversation_id, channel_session_id, contact_id, type, direction, status, sent_via, sent_at)
+  values ('${GOV_ORG}', '${GOV_CONV_UNASSIGNED}', '${GOV_SESSION}', '${GOV_CONTACT_1}', 'text', 'inbound', 'received', 'ai', now());
+insert into public.calendar_appointments (organization_id, contact_id, owner_user_id, title, starts_at, ends_at)
+  values ('${GOV_ORG}', '${GOV_CONTACT_1}', '${GOV_ADMIN}', 'Consulta', now() + interval '1 day', now() + interval '1 day 30 minutes');
+`;
+
 /** Pessoas novas para a 4ª vaga — o `seedGov` já põe 5 na organização. */
 const PESSOA_NOVA = "dddddddd-1111-4000-8000-000000000001";
 
 /**
  * Tenta, cada um na sua subtransação e tudo desfeito no fim, criar o 3º agente,
- * o 3º número e mais uma pessoa. Devolve `recurso=ok` ou `recurso=<sqlstate>`.
+ * o 3º número, mais uma pessoa e uma 2ª empresa. Devolve `recurso=ok` ou `recurso=<sqlstate>`.
  */
 function tentarPassarDosLimites(): string {
   const saida = sql(`begin;
@@ -106,6 +143,11 @@ function tentarPassarDosLimites(): string {
           values ('${PESSOA_NOVA}', '${GOV_ORG}', 'agent', now());
         insert into pg_temp.desfecho values ('pessoas', 'ok');
       exception when others then insert into pg_temp.desfecho values ('pessoas', sqlstate); end;
+      begin
+        insert into public.organizations (id, slug, legal_name, display_name)
+          values ('${ORGANIZACAO_NOVA}', 'lite-upgrade-2', 'Segunda empresa', 'Segunda');
+        insert into pg_temp.desfecho values ('organizacoes', 'ok');
+      exception when others then insert into pg_temp.desfecho values ('organizacoes', sqlstate); end;
     end $$;
     select string_agg(recurso || '=' || resultado, ' ' order by recurso) from pg_temp.desfecho;
     rollback;`);
@@ -127,13 +169,19 @@ function dadosDaOrganizacao(): string {
          || '|' || (select count(*) from public.conversations where organization_id = '${GOV_ORG}')
          || '|' || (select count(*) from public.user_organizations where organization_id = '${GOV_ORG}')
          || '|' || (select count(*) from public.channel_sessions where organization_id = '${GOV_ORG}')
-         || '|' || (select count(*) from public.crm_leads where organization_id = '${GOV_ORG}');`),
+         || '|' || (select count(*) from public.crm_leads where organization_id = '${GOV_ORG}')
+         || '|' || (select count(*) from public.messages where organization_id = '${GOV_ORG}')
+         || '|' || (select count(*) from public.ai_agents where organization_id = '${GOV_ORG}')
+         || '|' || (select count(*) from public.ai_knowledge_sources where organization_id = '${GOV_ORG}')
+         || '|' || (select count(*) from public.calendar_appointments where organization_id = '${GOV_ORG}');`),
   );
 }
 
 beforeAll(() => {
   seedGov();
+  sql(ACERVO_DO_LITE);
   sql(TRAVAS_DO_LITE);
+  sql(TRAVA_DA_ORGANIZACAO);
 }, 60_000);
 
 afterAll(() => {
@@ -142,18 +190,20 @@ afterAll(() => {
 });
 
 describe("upgrade do Lite: retirar as travas e re-aplicar o baseline", () => {
-  it("controle: com as travas do Lite, o 3º agente, o 3º número e a 4ª pessoa são recusados", () => {
+  it("controle: com as travas do Lite, o 3º agente, o 3º número, a 4ª pessoa e a 2ª empresa são recusados", () => {
     // Sem este controle, travas que deixassem de recusar (fixture errada) fariam
     // o caso de baixo passar sem a retirada fazer nada.
-    expect(gatilhosDoLite()).toBe("3");
-    expect(registroDoLite()).toBe("3");
-    expect(tentarPassarDosLimites()).toBe("agentes=LT001 numeros=LT001 pessoas=LT001");
+    expect(gatilhosDoLite()).toBe("4");
+    expect(registroDoLite()).toBe("4");
+    expect(tentarPassarDosLimites()).toBe("agentes=LT001 numeros=LT001 organizacoes=LT001 pessoas=LT001");
   });
 
   it(
     "a retirada tira gatilhos, função e registro; o baseline re-aplicado em seguida sai limpo e não toca nos dados",
     () => {
       const antes = dadosDaOrganizacao();
+      // Mensagem, agente, conhecimento e agenda existem: comparar zero com zero não provaria nada.
+      expect(antes.split("|").slice(-4), "o acervo do Lite não foi semeado").toEqual(["1", "1", "1", "1"]);
 
       sql(RETIRADA);
       // Rodar de novo é o que acontece em toda atualização seguinte do ZapSales.
@@ -191,7 +241,7 @@ describe("upgrade do Lite: retirar as travas e re-aplicar o baseline", () => {
 
       expect(gatilhosDoLite(), "o baseline trouxe de volta um gatilho do Lite").toBe("0");
       expect(dadosDaOrganizacao(), "re-aplicar o baseline mexeu nos dados").toBe(antes);
-      expect(tentarPassarDosLimites()).toBe("agentes=ok numeros=ok pessoas=ok");
+      expect(tentarPassarDosLimites()).toBe("agentes=ok numeros=ok organizacoes=ok pessoas=ok");
     },
     300_000,
   );

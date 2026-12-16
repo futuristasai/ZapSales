@@ -224,6 +224,37 @@ printf '%s\n%s\n' "$EMAIL" "$CODIGO" > "$TMP/vps/estado/licenca-compra"
 trocar FAKE_HTTP=200 FAKE_RESPOSTA="$RESPOSTA_OK" FAKE_MODO=644
 nada_mudou "arquivo legível por outros"
 contem "arquivo legível por outros: avisa por quê" "modo 600" "$TMP/saida"
+vps_do_lite
+printf '%s\n%s\n' "$EMAIL" "$CODIGO" > "$TMP/vps/estado/licenca-compra"
+trocar FAKE_HTTP=404 FAKE_RESPOSTA='{"error":{"code":"compra_nao_encontrada","message":"x"}}'
+nada_mudou "arquivo com compra recusada"
+nao_existe "compra recusada: o arquivo é apagado, como o kit faz depois de uma tentativa" "$TMP/vps/estado/licenca-compra"
+vps_do_lite
+printf '%s\n%s\n' "$EMAIL" "$CODIGO" > "$TMP/compra-em-outro-lugar"
+trocar ZAPSALES_LICENCA_ARQUIVO="$TMP/compra-em-outro-lugar" FAKE_HTTP=200 FAKE_RESPOSTA="$RESPOSTA_OK"
+igual "ZAPSALES_LICENCA_ARQUIVO vale aqui como no kit" "0" "$(cat "$TMP/rc")"
+contem "e o e-mail dele vai ao servidor" "\"email\":\"$EMAIL\"" "$TMP/fake/corpo"
+rm -f "$TMP/compra-em-outro-lugar"
+
+echo "6c. a compra já valeu e a troca dos arquivos falha: manda rodar de novo, não diz que nada mudou"
+vps_do_lite
+rm -rf "$TMP/vps/backups"
+: > "$TMP/vps/backups"
+trocar ZAPSALES_LICENCA_EMAIL="$EMAIL" ZAPSALES_LICENCA_TRANSACAO="$CODIGO" FAKE_HTTP=200 FAKE_RESPOSTA="$RESPOSTA_OK"
+igual "mv falhou: termina com erro" "1" "$(cat "$TMP/rc")"
+existe "mv falhou: o Lite fica na pasta" "$RAIZ/kit/lib/lite.sh"
+contem "mv falhou: manda rodar de novo" "Rode este mesmo comando de novo" "$TMP/saida"
+ausente "mv falhou: não promete que o Lite segue como estava" "continua funcionando como estava" "$TMP/saida"
+rm -f "$TMP/vps/backups"
+
+echo "7b. a régua da compra é a do kit (licenca_codigo_ok): o que o kit aceita, o upgrade aceita"
+vps_do_lite
+trocar ZAPSALES_LICENCA_EMAIL="$EMAIL" ZAPSALES_LICENCA_TRANSACAO="abc-123_X" FAKE_HTTP=200 FAKE_RESPOSTA="$RESPOSTA_OK"
+igual "código sem HP, aceito pelo kit, segue" "0" "$(cat "$TMP/rc")"
+vps_do_lite
+trocar ZAPSALES_LICENCA_EMAIL='a"b@exemplo.com' ZAPSALES_LICENCA_TRANSACAO="$CODIGO"
+nada_mudou "e-mail com aspas (quebraria o JSON)"
+nao_existe "e-mail com aspas: nem fala com o servidor" "$TMP/fake/curl-argv"
 
 echo "8. Lite que nunca terminou de instalar (sem .env): não há banco a guardar nem licença a trocar"
 vps_do_lite

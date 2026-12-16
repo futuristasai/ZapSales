@@ -36,7 +36,9 @@ licenca_ja_ativada() {
 # depois de ativada o upgrade termina: a marca sai, e as sobras do Lite também (o login do Docker no
 # servidor de imagens do Lite, as imagens dele e o que o programa do servidor lembrava da versão do Lite).
 # Enquanto a ativação não sai, a marca fica: a próxima rodada do kit, ou o kit/ativar-licenca.sh, tenta de novo.
-LITE_PORTEIRO=licencas.futuristas.app
+# O servidor de licenças também é o registro (porteiro) das imagens do Lite: o login do Docker e as imagens
+# do Lite são dele.
+REGISTRO_DE_IMAGENS_DO_LITE=licencas.futuristas.app
 
 marca_do_lite() { printf '%s\n' "${ESTADO:-/etc/zapsales}/upgrade-do-lite"; }
 veio_do_lite() { [ -f "$(marca_do_lite)" ]; }
@@ -45,9 +47,9 @@ veio_do_lite() { [ -f "$(marca_do_lite)" ]; }
 # nenhum deles falha a instalação.
 concluir_upgrade_do_lite() {
   local casa="${ZAPSALES_CASA_DO_AGENTE:-/var/lib/zapsales/agente}" imagem
-  docker logout "$LITE_PORTEIRO" >/dev/null 2>&1 || true
+  docker logout "$REGISTRO_DE_IMAGENS_DO_LITE" >/dev/null 2>&1 || true
   # Nenhum contêiner usa mais as imagens do Lite (o `up -d` já subiu as do ZapSales): só ocupam disco.
-  for imagem in $(docker image ls -q --filter "reference=$LITE_PORTEIRO/futuristasai/*" 2>/dev/null | sort -u); do
+  for imagem in $(docker image ls -q --filter "reference=$REGISTRO_DE_IMAGENS_DO_LITE/futuristasai/*" 2>/dev/null | sort -u); do
     docker image rm "$imagem" >/dev/null 2>&1 || true
   done
   # O programa do servidor guardava a última versão do LITE (e os pacotes dela): esquecidos, ele pergunta

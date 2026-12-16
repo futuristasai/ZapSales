@@ -58,7 +58,8 @@ BACKUPS="${ZAPSALES_BACKUPS:-/var/backups/zapsales}"
 SERVIDOR_DE_LICENCAS="${ZAPSALES_LICENCA_SERVIDOR:-https://licencas.futuristas.app}"
 # A trava do programa do servidor e da implantação contínua: quem a segura está atualizando.
 TRAVA_DAS_ATUALIZACOES="${ZAPSALES_TRAVA_DAS_ATUALIZACOES:-/run/zapsales-implantar.lock}"
-ARQ_COMPRA="$ESTADO/licenca-compra"
+# O mesmo arquivo que o kit lê (kit/lib/licenca.sh, ler_compra_do_arquivo), com a mesma variável.
+ARQ_COMPRA="${ZAPSALES_LICENCA_ARQUIVO:-$ESTADO/licenca-compra}"
 # Sem terminal (SSH sem tty), um diálogo do apt/debconf esperaria para sempre.
 export DEBIAN_FRONTEND=noninteractive
 
@@ -142,8 +143,12 @@ env_ler() {
 }
 
 UUID_V4='^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-email_valido() { [[ "${1:-}" =~ ^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$ ]]; }
-transacao_valida() { [[ "${1:-}" =~ ^HP[A-Za-z0-9]{1,62}$ ]]; }
+# A compra: a mesma régua de licenca_email_ok e licenca_codigo_ok (kit/lib/licenca.sh) — o obter.sh roda
+# antes de o kit existir na máquina, e uma compra que o kit aceita não pode ser recusada aqui. A única
+# diferença: o e-mail não leva aspas, barra invertida nem caractere de controle, porque entra no JSON.
+EMAIL_DA_COMPRA='^[^@[:space:][:cntrl:]"\\]+@[^@[:space:][:cntrl:]"\\]+\.[^@[:space:][:cntrl:]"\\]+$'
+email_valido() { [[ "${1:-}" =~ $EMAIL_DA_COMPRA ]]; }
+transacao_valida() { [[ "${1:-}" =~ ^[A-Za-z0-9_-]{4,64}$ ]]; }
 dominio_valido() { [[ "${1:-}" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]; }
 tem_terminal() { { : < /dev/tty; } 2>/dev/null; }
 
@@ -245,11 +250,27 @@ ativar_a_compra_do_zapsales() {
   return 1
 }
 
+# devolver_o_lite MOTIVO — a troca parou antes de o pacote do Lite sair do lugar: apaga o ZapSales baixado
+# (NOVO), religa o programa do servidor do Lite e encerra. Antes da ativação, nada mudou; depois dela, o
+# caminho é rodar o comando de novo (COMPRA_ATIVADA).
+NOVO=""
+COMPRA_ATIVADA=""
+devolver_o_lite() {
+  [ -z "$NOVO" ] || rm -rf "$NOVO"
+  systemctl start zapsales-agente.timer >/dev/null 2>&1 || true
+  if [ -n "$COMPRA_ATIVADA" ]; then
+    # A credencial do Lite já não vale (a ativação trocou a da instalação): o Lite roda, mas o caminho é
+    # terminar a troca. Rodar de novo reativa a mesma instalação, sem gastar a compra.
+    falha "$1 Rode este mesmo comando de novo para terminar a troca; a compra do ZapSales já vale para esta VPS."
+  fi
+  falha "$1 O Lite continua funcionando como estava."
+}
+
 # trocar_o_lite REF — troca o ZapSales Lite de PASTA pelo ZapSales na versão REF, mantendo o .env (e com
 # ele o banco). Nada muda antes de a compra do ZapSales valer; depois que o pacote do Lite sai do lugar,
 # o caminho é só para a frente (rodar este comando de novo continua de onde parou).
 trocar_o_lite() {
-  local ref="$1" env_do_lite="$PASTA/.env" id="" dominio="" versao_do_lite novo copia
+  local ref="$1" env_do_lite="$PASTA/.env" id="" dominio="" versao_do_lite copia
   passo "Esta VPS tem o ZapSales Lite: trocando pelo ZapSales, com os dados"
   versao_do_lite="$(tr -d '[:space:]' 2>/dev/null < "$PASTA/.zapsales-versao" || true)"
   msg "  ZapSales Lite ${versao_do_lite:-?} em $PASTA → ZapSales ${ref#v}. Contatos, conversas, agentes, conhecimento, agenda e números ficam."
@@ -262,7 +283,7 @@ trocar_o_lite() {
     dominio_valido "$dominio" || falha "O .env do Lite ($env_do_lite) não tem o domínio (DOMAIN). Nada foi alterado."
     ler_compra_do_upgrade || falha "Para trocar o Lite pelo ZapSales, informe a compra do ZapSales: instale pela página do instalador do ZapSales, ou rode este comando num terminal (ele pergunta). O Lite continua funcionando como estava."
     email_valido "$COMPRA_EMAIL" || falha "O e-mail da compra do ZapSales não parece um e-mail. O Lite continua funcionando como estava."
-    transacao_valida "$COMPRA_TRANSACAO" || falha "O código da transação começa com HP e só tem letras e números. O Lite continua funcionando como estava."
+    transacao_valida "$COMPRA_TRANSACAO" || falha "O código da transação da compra do ZapSales não parece correto (começa com HP, sem espaços). O Lite continua funcionando como estava."
   fi
 
   # Uma atualização do Lite pelo botão "Atualizar agora" segura esta trava do começo ao fim.
@@ -272,28 +293,28 @@ trocar_o_lite() {
   fi
   # O programa do servidor do Lite roda a cada minuto e atende o botão de atualizar: parado durante a troca.
   systemctl stop zapsales-agente.timer >/dev/null 2>&1 || true
-  devolver_o_lite() {
-    rm -rf "${novo:-}"
-    systemctl start zapsales-agente.timer >/dev/null 2>&1 || true
-    falha "$1 O Lite continua funcionando como estava."
-  }
 
   # O ZapSales vem para uma pasta ao lado (o mesmo disco, para o `mv` ser só uma troca de nome).
-  novo="$(mktemp -d "$(dirname "$PASTA")/.zapsales-novo.XXXXXX")" || devolver_o_lite "Não consegui criar a pasta do ZapSales ao lado de $PASTA."
+  NOVO="$(mktemp -d "$(dirname "$PASTA")/.zapsales-novo.XXXXXX")" || devolver_o_lite "Não consegui criar a pasta do ZapSales ao lado de $PASTA."
   passo "Baixando o ZapSales ($ref)"
-  git clone --quiet --filter=blob:none --branch "$ref" "$REPO" "$novo" \
-    && [ -f "$novo/kit/instalar.sh" ] \
+  git clone --quiet --filter=blob:none --branch "$ref" "$REPO" "$NOVO" \
+    && [ -f "$NOVO/kit/instalar.sh" ] \
     || devolver_o_lite "Não consegui baixar o ZapSales ($ref) do GitHub. Tente de novo em alguns minutos."
   # Uma versão do ZapSales anterior ao upgrade (ZAPSALES_REF antigo) instalaria por cima sem tirar as travas
   # dos limites do Lite nem trocar a licença.
-  [ -f "$novo/kit/sql/retirar-travas-do-lite.sql" ] \
+  [ -f "$NOVO/kit/sql/retirar-travas-do-lite.sql" ] \
     || devolver_o_lite "O ZapSales $ref é anterior ao upgrade do Lite. Rode sem ZAPSALES_REF (a última versão) ou com uma versão mais nova."
 
   if [ -n "$id" ]; then
     passo "Licença do ZapSales"
     local recusa
-    recusa="$(ativar_a_compra_do_zapsales "$id" "${ref#v}" "$dominio")" || devolver_o_lite "Licença: $recusa"
+    if ! recusa="$(ativar_a_compra_do_zapsales "$id" "${ref#v}" "$dominio")"; then
+      # Como o kit: o arquivo da compra é apagado depois de uma tentativa que não valeu.
+      rm -f "$ARQ_COMPRA"
+      devolver_o_lite "Licença: $recusa"
+    fi
     msg "  a compra do ZapSales vale: esta instalação passa para a licença dela."
+    COMPRA_ATIVADA=1
   fi
   COMPRA_EMAIL=""; COMPRA_TRANSACAO=""
 
@@ -301,7 +322,7 @@ trocar_o_lite() {
   mkdir -p "$BACKUPS" && chmod 700 "$BACKUPS" 2>/dev/null || true
   copia="$BACKUPS/lite-$(date -u +%Y%m%dT%H%M%SZ)"
   mv "$PASTA" "$copia" || devolver_o_lite "Não consegui guardar o pacote do Lite em $copia."
-  if ! mv "$novo" "$PASTA"; then
+  if ! mv "$NOVO" "$PASTA"; then
     mv "$copia" "$PASTA" || true
     devolver_o_lite "Não consegui pôr o ZapSales em $PASTA."
   fi
